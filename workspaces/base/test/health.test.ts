@@ -7,6 +7,7 @@ import { FakeDatabase } from './fake.ts';
 
 afterEach(() => {
   graphs.$testReset();
+  health.$testReset();
   config.$testReset();
 });
 
