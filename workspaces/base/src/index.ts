@@ -1,4 +1,5 @@
 import './guard.ts';
+import './literals.ts';
 
 export { GraphDatabase, type GraphParams, type GraphResult } from './database.ts';
 export {
