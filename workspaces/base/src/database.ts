@@ -1,0 +1,165 @@
+import { BaseError, DeveloperError } from '@leyyo/core';
+import { GraphDatabaseError, GraphUnavailableError, type GraphErrorClass } from './errors.ts';
+
+/**
+ * The parameters of a query, by name, written in the query as the database writes them: `$name`
+ * (Cypher, DQL), `@name` (AQL), `:name` (ArcadeDB SQL), a binding (Gremlin).
+ */
+export type GraphParams = Readonly<Record<string, unknown>>;
+
+/** What `execute` gives back, the same for every driver. */
+export interface GraphResult<R = Record<string, unknown>> {
+  /** The rows of the answer; what a row is depends on the driver (see its README). */
+  readonly rows: R[];
+}
+
+const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/**
+ * A named connection to a graph database. Drivers extend it; the lifecycle opens it at bootstrap
+ * and closes it at shutdown.
+ */
+export abstract class GraphDatabase<N = unknown> {
+  /** The name of the connection, unique among the graph connections of the process. */
+  readonly name: string;
+  /** The driver, e.g. `neo4j`. */
+  readonly tech: string;
+  private _native: N | undefined;
+
+  /**
+   * Takes the driver and the name.
+   * @throws {DeveloperError} `leyyo.graphdb.invalid-name`.
+   */
+  protected constructor(tech: string, name: string | undefined) {
+    const given = name ?? 'default';
+    if (!NAME.test(given)) {
+      throw new DeveloperError(
+        'leyyo.graphdb.invalid-name',
+        'A graph connection name is kebab-case',
+        { name: given },
+      );
+    }
+    this.tech = tech;
+    this.name = given;
+  }
+
+  /**
+   * The client of the driver's library, for what Leyyo does not offer.
+   * @throws {DeveloperError} `leyyo.graphdb.not-connected` before `connect`.
+   */
+  get native(): N {
+    if (this._native === undefined) {
+      throw new DeveloperError(
+        'leyyo.graphdb.not-connected',
+        'The native client exists once the connection is open',
+        { database: this.name },
+      );
+    }
+    return this._native;
+  }
+
+  /** Whether the connection is open. */
+  get isConnected(): boolean {
+    return this._native !== undefined;
+  }
+
+  /**
+   * Opens the connection; the lifecycle calls it at bootstrap. Does nothing when it is open.
+   * @throws {GraphUnavailableError} and the other error classes, mapped from the library's error.
+   */
+  async connect(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    try {
+      this._native = await this.open();
+    } catch (e) {
+      throw this.mapError(e, 'connect');
+    }
+  }
+
+  /**
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * @throws {GraphDatabaseError} and the other error classes, mapped from the library's error.
+   */
+  async close(): Promise<void> {
+    const native = this._native;
+    if (native === undefined) {
+      return;
+    }
+    this._native = undefined;
+    try {
+      await this.shut(native);
+    } catch (e) {
+      throw this.mapError(e, 'close');
+    }
+  }
+
+  /**
+   * Runs one query in the database's own language with its parameters.
+   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * mapped from the library's error.
+   */
+  async execute<R = Record<string, unknown>>(
+    query: string,
+    params?: GraphParams,
+  ): Promise<GraphResult<R>> {
+    const native = this._native;
+    if (native === undefined) {
+      throw new GraphUnavailableError({ database: this.name, op: 'execute' });
+    }
+    try {
+      return { rows: await this.run<R>(native, query, params) };
+    } catch (e) {
+      throw this.mapError(e, 'execute');
+    }
+  }
+
+  /**
+   * The health check of the database: runs `pingQuery`.
+   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * mapped from the library's error.
+   */
+  async ping(): Promise<void> {
+    await this.execute(this.pingQuery);
+  }
+
+  /**
+   * Turns an error of the library into an error class of the package, the original as its cause;
+   * for errors of the native client. An error of the platform comes back as it is.
+   */
+  mapError(e: unknown, op = 'execute'): BaseError {
+    if (e instanceof BaseError) {
+      return e;
+    }
+    const cls = this.errorClassOf(e) ?? GraphDatabaseError;
+    const constraint = this.constraintOf(e);
+    return cls.from(e, {
+      database: this.name,
+      op,
+      ...(constraint === undefined ? {} : { constraint }),
+    });
+  }
+
+  /**
+   * The constraint that failed, when the library tells it; the `constraint` field of the error by
+   * default.
+   */
+  protected constraintOf(e: unknown): string | undefined {
+    if (typeof e !== 'object' || e === null || !('constraint' in e)) {
+      return undefined;
+    }
+    return typeof e.constraint === 'string' ? e.constraint : undefined;
+  }
+
+  /** The query of `ping`, in the database's own language. */
+  protected abstract readonly pingQuery: string;
+  /** Creates the client of the library and checks that the database answers. */
+  protected abstract open(): Promise<N>;
+  /** Closes the client of the library. */
+  protected abstract shut(native: N): Promise<void>;
+  /** Runs one query and gives its rows. */
+  protected abstract run<R>(native: N, query: string, params?: GraphParams): Promise<R[]>;
+  /** The error class of a library error; `undefined` for `GraphDatabaseError`. */
+  protected abstract errorClassOf(e: unknown): GraphErrorClass | undefined;
+}
