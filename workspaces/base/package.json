@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb",
-  "version": "4.1.2",
+  "version": "4.1.3",
   "description": "The graph database base of the Leyyo platform for Node.js: named connections, one execute in the database's own language, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -62,7 +62,7 @@
   "peerDependencies": {
     "@leyyo/core": "^4.1.64",
     "vitest": "^5.0.0",
-    "@leyyo/app-infra": "^0.1.6"
+    "@leyyo/app-infra": "^0.1.7"
   },
   "devDependencies": {
     "@leyyo/core": "^4.1.64",

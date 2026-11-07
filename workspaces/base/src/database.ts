@@ -1,5 +1,12 @@
 import { BaseError, DeveloperError } from '@leyyo/core';
-import { GraphDatabaseError, GraphUnavailableError, type GraphErrorClass } from './errors.ts';
+import {
+  GraphConflictError,
+  GraphConstraintError,
+  GraphDatabaseError,
+  GraphUnavailableError,
+  type GraphErrorClass,
+} from './errors.ts';
+import { graphdbMetrics, type GraphOperation } from './metrics.ts';
 
 /**
  * The parameters of a query, by name, written in the query as the database writes them: `$name`
@@ -71,11 +78,13 @@ export abstract class GraphDatabase<N = unknown> {
     if (this._native !== undefined) {
       return;
     }
-    try {
-      this._native = await this.open();
-    } catch (e) {
-      throw this.mapError(e, 'connect');
-    }
+    await this._measureOperation('connect', async () => {
+      try {
+        this._native = await this.open();
+      } catch (e) {
+        throw this.mapError(e, 'connect');
+      }
+    });
   }
 
   /**
@@ -100,28 +109,20 @@ export abstract class GraphDatabase<N = unknown> {
    * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
    * mapped from the library's error.
    */
-  async execute<R = Record<string, unknown>>(
+  execute<R = Record<string, unknown>>(
     query: string,
     params?: GraphParams,
   ): Promise<GraphResult<R>> {
-    const native = this._native;
-    if (native === undefined) {
-      throw new GraphUnavailableError({ database: this.name, op: 'execute' });
-    }
-    try {
-      return { rows: await this.run<R>(native, query, params) };
-    } catch (e) {
-      throw this.mapError(e, 'execute');
-    }
+    return this._measureOperation('execute', () => this._runQuery<R>(query, params, 'execute'));
   }
 
   /**
-   * The health check of the database: runs `pingQuery`.
+   * The health check of the database: runs `pingQuery`, measured as `ping`, not as `execute`.
    * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
    * mapped from the library's error.
    */
   async ping(): Promise<void> {
-    await this.execute(this.pingQuery);
+    await this._measureOperation('ping', () => this._runQuery(this.pingQuery, undefined, 'ping'));
   }
 
   /**
@@ -162,4 +163,40 @@ export abstract class GraphDatabase<N = unknown> {
   protected abstract run<R>(native: N, query: string, params?: GraphParams): Promise<R[]>;
   /** The error class of a library error; `undefined` for `GraphDatabaseError`. */
   protected abstract errorClassOf(e: unknown): GraphErrorClass | undefined;
+
+  /** Runs one query: the work of `execute` and `ping`. */
+  private async _runQuery<R>(
+    query: string,
+    params: GraphParams | undefined,
+    op: GraphOperation,
+  ): Promise<GraphResult<R>> {
+    const native = this._native;
+    if (native === undefined) {
+      throw new GraphUnavailableError({ database: this.name, op });
+    }
+    try {
+      return { rows: await this.run<R>(native, query, params) };
+    } catch (e) {
+      throw this.mapError(e, op);
+    }
+  }
+
+  /**
+   * Runs an operation and measures it for `graphdbMetrics`: its count by result and its duration.
+   * The labels are the connection and the operation, never the query, its parameters, node ids or
+   * graph labels.
+   */
+  private async _measureOperation<T>(op: GraphOperation, work: () => Promise<T>): Promise<T> {
+    const startedAt = performance.now();
+    try {
+      const result = await work();
+      graphdbMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      return result;
+    } catch (e) {
+      const result =
+        e instanceof GraphConflictError || e instanceof GraphConstraintError ? 'conflict' : 'error';
+      graphdbMetrics.measured(this.name, op, result, (performance.now() - startedAt) / 1000);
+      throw e;
+    }
+  }
 }

@@ -64,8 +64,25 @@ class FriendService {
 
 Errors: `GraphUnavailableError` and `GraphAuthenticationError` (503), `GraphConstraintError` and
 `GraphConflictError` (409), `GraphQueryError` and `GraphDatabaseError` for anything else. The
-original error is the cause. With `@leyyo/app-infra` imported, every connection gets a
-non-critical health check, `graphdb-<name>`.
+original error is the cause.
+
+## Health and metrics
+
+When the application has imported `@leyyo/app-infra`, `GraphHost` gives every connection a
+non-critical health check, `graphdb-<name>` (`ping()`), and `graphdbMetrics` measures the
+operations on the metrics endpoint:
+
+| Metric                               | Labels                       |
+| ------------------------------------ | ---------------------------- |
+| `graphdb_operations_total`           | `connection`, `op`, `result` |
+| `graphdb_operation_duration_seconds` | `connection`, `op`           |
+
+`op` is `connect`, `execute` or `ping` (the health check, kept apart from `execute`); `result` is
+`ok`, `conflict` (`GraphConflictError` or `GraphConstraintError`) or `error`. They are measured in
+the base, so every driver has them. The labels never hold the query, its parameters, node ids or
+graph labels. Without `@leyyo/app-infra` nothing is measured.
+
+## Testing
 
 `@leyyo/graphdb/testing` has `MemoryGraphDatabase` (for tests of code that uses a graph database)
 and `graphSuite`, the tests every driver passes; the memory graph passes them too.

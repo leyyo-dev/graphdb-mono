@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
-import { GraphHost, graphs } from '@leyyo/graphdb';
+import { GraphHost, graphdbMetrics, graphs } from '@leyyo/graphdb';
 import { FakeDatabase } from './fake.ts';
 
 afterEach(() => {
   graphs.$testReset();
+  graphdbMetrics.$testReset();
   health.$testReset();
   config.$testReset();
 });

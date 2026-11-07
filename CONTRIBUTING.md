@@ -34,7 +34,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - A driver maps the errors of its library to the error classes of `@leyyo/graphdb` in
   `errorClassOf`. A client of our own (ArcadeDB, Neptune) throws them itself.
 - When the application has imported `@leyyo/app-infra`, `GraphHost` registers a non-critical
-  health check per connection (`graphdb-<name>`); the package never loads it itself.
+  health check per connection (`graphdb-<name>`); the package never loads it itself. The host also
+  attaches `graphdbMetrics` (`graphdb_operations_total{connection, op, result}`,
+  `graphdb_operation_duration_seconds{connection, op}`), measured in the base for every driver;
+  labels never hold the query, its parameters, node ids or graph labels (`inf.4.3`).
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `workspaces/base/src/assets/i18n/en.json` (the leyyo `txt` rule); a test

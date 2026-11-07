@@ -12,6 +12,13 @@ export {
 } from './errors.ts';
 export { GraphHost } from './host.ts';
 export { InjectGraph } from './inject.ts';
+export {
+  graphdbMetrics,
+  type GraphdbMetrics,
+  type GraphOperation,
+  type MetricFactory,
+  type OperationResult,
+} from './metrics.ts';
 export { graphs, type GraphDatabaseClass, type GraphPool } from './pool.ts';
 export {
   GraphSetup,
