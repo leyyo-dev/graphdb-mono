@@ -1,21 +1,29 @@
 import {
   attachGuard,
   DeveloperError,
+  HookSet,
   sourceSettings,
   type ConfigClass,
   type ConfigRef,
+  type HookTransport,
+  type TransportHookOptions,
 } from '@leyyo/core';
 import { GRAPHDB_DEFAULT_NAME, type GraphdbBase, type GraphdbSettings } from './base.ts';
+import type { GraphdbHook } from './hooks.ts';
 import { graphs, type GraphPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = graphs as GraphPoolImpl;
 
-/** Creates a graph connection from where its settings come from, its name and `.native(...)`. */
+/**
+ * Creates a graph connection from where its settings come from, its name, `.native(...)` and the
+ * connection's own hooks (`.hook(...)`).
+ */
 export type GraphdbFactory<D extends GraphdbBase, O extends object, C extends object, L> = (
   settings: GraphdbSettings<O, C>,
   name: string,
   native: L | undefined,
+  hooks: HookSet<GraphdbHook> | undefined,
 ) => D;
 
 /**
@@ -33,9 +41,10 @@ export interface GraphdbSetupLeyyo<D extends GraphdbBase> {
 }
 
 /**
- * The setup of a graph connection: `.configure(...)` (required), `.native(...)` (optional), `.attach()`.
- * Each method is called at most once; a setup is attached once, and one never attached stops the
- * start. `L` is the type of the library's own options.
+ * The setup of a graph connection: `.configure(...)` (required), `.native(...)` (optional),
+ * `.hook(...)` (optional, repeatable), `.attach()`. Each method but `.hook(...)` is called at most
+ * once; a setup is attached once, and one never attached stops the start. `L` is the type of the
+ * library's own options.
  */
 export class GraphdbSetup<
   D extends GraphdbBase,
@@ -48,6 +57,7 @@ export class GraphdbSetup<
   private readonly _own: ConfigClass<C> | undefined;
   private _given: { readonly value: O | ConfigRef<C> } | undefined;
   private _native: { readonly value: L } | undefined;
+  private _hooks: HookSet<GraphdbHook> | undefined;
   private _isUsed = false;
   private _leyyo: GraphdbSetupLeyyo<D> | undefined;
 
@@ -89,6 +99,22 @@ export class GraphdbSetup<
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Attaches a hook of this connection only (`docs/hooks.md` of leyyo/common-mono, section 1.1): a
+   * `GraphdbHook`, or a transport that sends its events on `graphdb.opened` and `graphdb.closed`.
+   * The one setup method that may be called several times; each call adds a hook. A connection
+   * with hooks of its own sends only to them, not to `graphs.hook(...)` nor to `sourceHooks`,
+   * unless one of those was attached with `override: true`. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.graphdb.attached`.
+   */
+  hook(value: GraphdbHook | HookTransport, options?: TransportHookOptions): this {
+    this._assertOpen();
+    this._hooks ??= new HookSet<GraphdbHook>('graphdb', '@leyyo/graphdb');
+    this._hooks.add(value, options);
     return this;
   }
 
@@ -143,7 +169,7 @@ export class GraphdbSetup<
       { area: 'graphdb', name: this._name },
       GRAPHDB_DEFAULT_NAME,
     );
-    return this._create(settings, this._name, this._native?.value);
+    return this._create(settings, this._name, this._native?.value, this._hooks);
   }
 
   private _assertOnce(value: unknown, method: string): void {

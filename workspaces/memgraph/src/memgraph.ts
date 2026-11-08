@@ -26,7 +26,7 @@ export class GraphdbMemgraph extends GraphdbNeo4j {
   static override create(name?: string): GraphdbNeo4jSetup<GraphdbMemgraph> {
     return new GraphdbNeo4jSetup<GraphdbMemgraph>(
       name,
-      (settings, n, library) => new GraphdbMemgraph('memgraph', n, settings, library),
+      (settings, n, library, hooks) => new GraphdbMemgraph('memgraph', n, settings, library, hooks),
       GraphdbMemgraphConfig,
     );
   }

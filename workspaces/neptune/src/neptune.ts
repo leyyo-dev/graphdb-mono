@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -10,6 +10,7 @@ import {
   type GraphErrorClass,
   type GraphParams,
   type GraphdbSettings,
+  type GraphdbHook,
 } from '@leyyo/graphdb';
 import {
   GraphdbNeptuneConfig,
@@ -75,7 +76,7 @@ export class GraphdbNeptune extends GraphdbBase<
   static create(name?: string): GraphdbNeptuneSetup {
     return new GraphdbNeptuneSetup(
       name,
-      (settings, n) => new GraphdbNeptune(n, settings),
+      (settings, n, _native, hooks) => new GraphdbNeptune(n, settings, hooks),
       GraphdbNeptuneConfig,
     );
   }
@@ -84,8 +85,9 @@ export class GraphdbNeptune extends GraphdbBase<
   protected constructor(
     name: string,
     settings: GraphdbSettings<GraphdbNeptuneOptions, GraphdbNeptuneConf>,
+    hooks?: HookSet<GraphdbHook>,
   ) {
-    super('neptune', name, settings);
+    super('neptune', name, settings, undefined, hooks);
     if ('options' in settings) {
       this._checkRegion(settings.options);
     }

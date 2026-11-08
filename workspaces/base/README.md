@@ -87,6 +87,20 @@ graphs.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } }); // 
   built while no hook is attached. Only the application attaches (`attachGuard`). Memory
   connections report too.
 
+A hook is attached at three levels (`docs/hooks.md` of leyyo/common-mono, section 1.1):
+
+| Level             | Call                                                            | Reaches                        |
+| ----------------- | --------------------------------------------------------------- | ------------------------------ |
+| every data source | `sourceHooks.hook(h, { override? })` of `@leyyo/core`           | every connection of every area |
+| this area         | `graphs.hook(h, { override? })`                                 | every graph connection         |
+| one connection    | `GraphdbNeo4j.create('social').configure(...).hook(h).attach()` | that connection only           |
+
+- A connection without hooks of its own sends to every default (every data source, then `graphs`).
+- A connection with hooks of its own sends only to them; `.hook(...)` may be called several times
+  on a setup, each call adds a hook.
+- A default attached with `override: true` takes the events also of connections with hooks of
+  their own, and their own hooks are skipped then.
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `GraphHost` gives every connection a

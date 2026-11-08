@@ -1,4 +1,4 @@
-import { logger } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -10,6 +10,7 @@ import {
   type GraphErrorClass,
   type GraphParams,
   type GraphdbSettings,
+  type GraphdbHook,
 } from '@leyyo/graphdb';
 import dgraph from 'dgraph-js';
 import type { DgraphClient } from 'dgraph-js';
@@ -51,7 +52,7 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
   static create(name?: string): GraphdbDgraphSetup {
     return new GraphdbDgraphSetup(
       name,
-      (settings, n) => new GraphdbDgraph(n, settings),
+      (settings, n, _native, hooks) => new GraphdbDgraph(n, settings, hooks),
       GraphdbDgraphConfig,
     );
   }
@@ -59,8 +60,9 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
   protected constructor(
     name: string,
     settings: GraphdbSettings<GraphdbDgraphOptions, GraphdbDgraphOptions>,
+    hooks?: HookSet<GraphdbHook>,
   ) {
-    super('dgraph', name, settings);
+    super('dgraph', name, settings, undefined, hooks);
   }
 
   protected async open(): Promise<DgraphClient> {

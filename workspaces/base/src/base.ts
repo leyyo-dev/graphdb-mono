@@ -2,6 +2,7 @@ import {
   BaseError,
   DeveloperError,
   sourceHookTool,
+  type HookSet,
   sourceSettings,
   type SourceSettings,
 } from '@leyyo/core';
@@ -12,7 +13,7 @@ import {
   GraphUnavailableError,
   type GraphErrorClass,
 } from './errors.ts';
-import { graphdbHooks } from './hooks.ts';
+import { graphdbHooks, type GraphdbHook } from './hooks.ts';
 import { graphdbMetrics, type GraphOperation } from './metrics.ts';
 
 /**
@@ -60,13 +61,15 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   readonly tech: string;
   private readonly _graphdbSettings: GraphdbSettings<O, C>;
   private readonly _graphdbLibrary: unknown;
+  private readonly _graphdbOwnHooks: HookSet<GraphdbHook> | undefined;
   private _graphdbResolved: O | undefined;
   private _graphdbLeyyo: GraphdbBaseLeyyo<O> | undefined;
   private _native: N | undefined;
   private _graphdbOpenedAt = 0;
 
   /**
-   * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
+   * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
+   * connection's own hooks (`.hook(...)` of its setup).
    * @throws {DeveloperError} `leyyo.graphdb.invalid-name`.
    */
   protected constructor(
@@ -74,6 +77,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     name: string | undefined,
     settings: GraphdbSettings<O, C>,
     library?: unknown,
+    hooks?: HookSet<GraphdbHook>,
   ) {
     const given = name ?? GRAPHDB_DEFAULT_NAME;
     if (!NAME.test(given)) {
@@ -87,6 +91,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     this.name = given;
     this._graphdbSettings = settings;
     this._graphdbLibrary = library;
+    this._graphdbOwnHooks = hooks;
   }
 
   /**
@@ -141,7 +146,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open. Once open, the hooks of `graphs.hook(...)` are told (`opened`).
+   * nothing when it is open. Once open, the hooks are told (`opened`): the connection's own, else
+   * those of `graphs.hook(...)` and `sourceHooks`.
    * @throws {GraphUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -166,6 +172,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       settings: this._graphdbSettings,
       options: this.resolved(),
       library: this._graphdbLibrary,
+      own: this._graphdbOwnHooks,
     });
   }
 
@@ -190,6 +197,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
         tech: this.tech,
         name: this.name,
         openedAt: this._graphdbOpenedAt,
+        own: this._graphdbOwnHooks,
       });
     }
   }

@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -10,6 +10,7 @@ import {
   type GraphErrorClass,
   type GraphParams,
   type GraphdbSettings,
+  type GraphdbHook,
 } from '@leyyo/graphdb';
 import { GraphdbArcadeConfig, type GraphdbArcadeOptions } from './config/arcade.config.ts';
 import { ArcadeLanguageItems, type ArcadeLanguage } from './arcade-language.ts';
@@ -69,7 +70,7 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
   static create(name?: string): GraphdbArcadeSetup {
     return new GraphdbArcadeSetup(
       name,
-      (settings, n) => new GraphdbArcade(n, settings),
+      (settings, n, _native, hooks) => new GraphdbArcade(n, settings, hooks),
       GraphdbArcadeConfig,
     );
   }
@@ -78,8 +79,9 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
   protected constructor(
     name: string,
     settings: GraphdbSettings<GraphdbArcadeOptions, GraphdbArcadeOptions>,
+    hooks?: HookSet<GraphdbHook>,
   ) {
-    super('arcade', name, settings);
+    super('arcade', name, settings, undefined, hooks);
     if ('options' in settings) {
       const language = settings.options.language ?? 'sql';
       if (!(ArcadeLanguageItems as readonly string[]).includes(language)) {

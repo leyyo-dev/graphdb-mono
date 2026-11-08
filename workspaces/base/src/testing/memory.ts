@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   GraphConstraintError,
   GraphdbBase,
@@ -8,6 +8,7 @@ import {
   type GraphdbSettings,
   GraphUnavailableError,
   type GraphErrorClass,
+  type GraphdbHook,
 } from '@leyyo/graphdb';
 import { MemoryDirectionItems, type MemoryDirection } from './memory-direction.ts';
 
@@ -445,14 +446,19 @@ export class GraphdbMemory extends GraphdbBase<MemoryGraph, GraphdbMemoryOptions
 
   /** The setup of a memory graph. */
   static create(name?: string): GraphdbMemorySetup {
-    return new GraphdbMemorySetup(name, (settings, n) => new GraphdbMemory(n, settings), undefined);
+    return new GraphdbMemorySetup(
+      name,
+      (settings, n, _native, hooks) => new GraphdbMemory(n, settings, hooks),
+      undefined,
+    );
   }
 
   protected constructor(
     name: string,
     settings: GraphdbSettings<GraphdbMemoryOptions, GraphdbMemoryOptions>,
+    hooks?: HookSet<GraphdbHook>,
   ) {
-    super('memory', name, settings);
+    super('memory', name, settings, undefined, hooks);
     this._graph = new MemoryGraph(this.name);
   }
 

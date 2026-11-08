@@ -1,4 +1,4 @@
-import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
+import { DeveloperError, type HookTransport, type HookAddOptions, testResets } from '@leyyo/core';
 import { GRAPHDB_DEFAULT_NAME, type GraphdbBase } from './base.ts';
 import { graphdbHooks, type GraphdbHook } from './hooks.ts';
 
@@ -33,12 +33,14 @@ export interface GraphPool {
   /**
    * Attaches a hook that is told when a connection opens and closes (`docs/hooks.md` of
    * leyyo/common-mono): a `GraphdbHook`, or a transport that sends its events on `graphdb.opened`
-   * and `graphdb.closed`. `options.digestKey` digests the secrets of the options; without it they
-   * are left out. Only the application attaches.
+   * and `graphdb.closed`, for every connection that has no hooks of its own (`.hook(...)` of its
+   * setup); with `options.override` also for those, and their own hooks are skipped then.
+   * `options.digestKey` digests the secrets of the options; without it they are left out. Only the
+   * application attaches.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
-  hook(hookOrTransport: GraphdbHook | HookTransport, options?: TransportHookOptions): void;
+  hook(hookOrTransport: GraphdbHook | HookTransport, options?: HookAddOptions): void;
   /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
@@ -82,7 +84,7 @@ export class GraphPoolImpl implements GraphPool {
     return [...this._databases.values()];
   }
 
-  hook(hookOrTransport: GraphdbHook | HookTransport, options?: TransportHookOptions): void {
+  hook(hookOrTransport: GraphdbHook | HookTransport, options?: HookAddOptions): void {
     graphdbHooks.add(hookOrTransport, options);
   }
 
@@ -135,3 +137,8 @@ export class GraphPoolImpl implements GraphPool {
 
 /** The graph connections of the process: `graphs.get('reports')`. */
 export const graphs: GraphPool = new GraphPoolImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.graphdb.graphs', () => {
+  graphs.$testReset();
+});

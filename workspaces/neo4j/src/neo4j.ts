@@ -1,4 +1,4 @@
-import { logger } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -11,6 +11,7 @@ import {
   type GraphdbServerOptions,
   type GraphdbSettings,
   type GraphParams,
+  type GraphdbHook,
 } from '@leyyo/graphdb';
 import neo4j from 'neo4j-driver';
 import type { Config, Driver } from 'neo4j-driver';
@@ -70,7 +71,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   static create(name?: string): GraphdbNeo4jSetup {
     return new GraphdbNeo4jSetup(
       name,
-      (settings, n, library) => new GraphdbNeo4j('neo4j', n, settings, library),
+      (settings, n, library, hooks) => new GraphdbNeo4j('neo4j', n, settings, library, hooks),
       GraphdbNeo4jConfig,
     );
   }
@@ -81,8 +82,9 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     name: string,
     settings: GraphdbSettings<GraphdbNeo4jOptions, GraphdbNeo4jOptions>,
     library: Config | undefined,
+    hooks?: HookSet<GraphdbHook>,
   ) {
-    super(tech, name, settings, library);
+    super(tech, name, settings, library, hooks);
     this._library = library ?? {};
   }
 

@@ -46,6 +46,12 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `GraphdbBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`
   calls `sourceHookTool.closed(...)`, so every driver and the memory graph report; `graphs.$testReset()`
   forgets the hooks too.
+- A connection's own hooks (`.hook(...)` of `GraphdbSetup`, the one setup method that repeats)
+  are a `HookSet<GraphdbHook>` of that setup. They travel like `.native(...)`: the factory's last
+  argument, then the last constructor parameter of the driver and of `GraphdbBase`, which passes
+  them as `own` to `sourceHookTool.opened(...)` and `closed(...)`. A new driver passes `hooks`
+  through the same way. `graphs.hook(...)` takes `HookAddOptions` (`override`). Tests that use
+  `sourceHooks` reset it in their cleanup.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `workspaces/base/src/assets/i18n/en.json` (the leyyo `txt` rule); a test

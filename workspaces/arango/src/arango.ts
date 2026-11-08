@@ -1,4 +1,4 @@
-import { logger } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -11,6 +11,7 @@ import {
   type GraphdbServerOptions,
   type GraphParams,
   type GraphdbSettings,
+  type GraphdbHook,
 } from '@leyyo/graphdb';
 import { Database } from 'arangojs';
 import type { ConfigOptions } from 'arangojs/configuration';
@@ -71,7 +72,7 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
   static create(name?: string): GraphdbArangoSetup {
     return new GraphdbArangoSetup(
       name,
-      (settings, n, library) => new GraphdbArango(n, settings, library),
+      (settings, n, library, hooks) => new GraphdbArango(n, settings, library, hooks),
       GraphdbArangoConfig,
     );
   }
@@ -80,8 +81,9 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
     name: string,
     settings: GraphdbSettings<GraphdbArangoOptions, GraphdbArangoOptions>,
     library: ConfigOptions | undefined,
+    hooks?: HookSet<GraphdbHook>,
   ) {
-    super('arango', name, settings, library);
+    super('arango', name, settings, library, hooks);
     this._library = library ?? {};
   }
 

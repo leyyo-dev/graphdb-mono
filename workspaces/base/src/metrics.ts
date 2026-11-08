@@ -1,3 +1,5 @@
+import { testResets } from '@leyyo/core';
+
 /** A counter of `@leyyo/app-infra`, as far as the graph base uses it. */
 interface MetricCounter {
   inc(labels: Readonly<Record<string, string>>, value?: number): void;
@@ -77,3 +79,8 @@ class GraphdbMetricsImpl implements GraphdbMetrics {
 
 /** The metrics of the graph connections of the process. */
 export const graphdbMetrics: GraphdbMetrics = new GraphdbMetricsImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.graphdb.metrics', () => {
+  graphdbMetrics.$testReset();
+});

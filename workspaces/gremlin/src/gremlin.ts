@@ -1,4 +1,4 @@
-import { logger } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -10,6 +10,7 @@ import {
   type GraphErrorClass,
   type GraphParams,
   type GraphdbSettings,
+  type GraphdbHook,
 } from '@leyyo/graphdb';
 import { GraphdbGremlinConfig, type GraphdbGremlinOptions } from './config/gremlin.config.ts';
 import gremlin from 'gremlin';
@@ -94,7 +95,7 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
   static create(name?: string): GraphdbGremlinSetup {
     return new GraphdbGremlinSetup(
       name,
-      (settings, n, library) => new GraphdbGremlin(n, settings, library),
+      (settings, n, library, hooks) => new GraphdbGremlin(n, settings, library, hooks),
       GraphdbGremlinConfig,
     );
   }
@@ -103,8 +104,9 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     name: string,
     settings: GraphdbSettings<GraphdbGremlinOptions, GraphdbGremlinOptions>,
     library: GremlinClientOptions | undefined,
+    hooks?: HookSet<GraphdbHook>,
   ) {
-    super('gremlin', name, settings, library);
+    super('gremlin', name, settings, library, hooks);
     this._library = library ?? {};
   }
 
