@@ -3,42 +3,27 @@ import {
   GraphAuthenticationError,
   GraphConflictError,
   GraphConstraintError,
-  GraphDatabase,
+  GraphdbBase,
   GraphQueryError,
-  GraphSetup,
+  GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
-  type GraphOptions,
   type GraphParams,
-  type GraphSetupOptions,
+  type GraphdbSettings,
 } from '@leyyo/graphdb';
+import {
+  GraphdbNeptuneConfig,
+  type GraphdbNeptuneConf,
+  type GraphdbNeptuneOptions,
+} from './config/neptune.config.ts';
 import { NeptuneClient, type NeptuneCredentialProvider, type NeptuneFailure } from './client.ts';
 
-/** The options of `.neptune(...)`. */
-export interface NeptuneOptions {
-  /** Signs every request with SigV4; the cluster has IAM authentication on. */
-  readonly isIam?: boolean;
-  /** The region of the cluster; required with `isIam`. */
-  readonly region?: string;
-  /**
-   * Where the credentials come from with `isIam`; the default chain of the AWS SDK (environment,
-   * profile, web identity, container and instance roles) when missing. Never a key in the config.
-   */
-  readonly credentials?: NeptuneCredentialProvider;
-}
-
-/** Options a Neptune setup collects, by setup method. */
-export interface NeptuneSetupOptions extends GraphSetupOptions {
-  readonly neptune?: NeptuneOptions;
-}
-
-/** The setup of `NeptuneDatabase`: `.graph(...)`, `.neptune(...)`, `.attach()`. */
-export class NeptuneSetup extends GraphSetup<NeptuneDatabase, GraphOptions, NeptuneSetupOptions> {
-  /** The options of Neptune: IAM authentication and its region. */
-  neptune(options: NeptuneOptions): this {
-    return this.set('neptune', options);
-  }
-}
+/** The setup of `GraphdbNeptune`: `.configure(...)` and `.attach()`; it takes no `.native(...)`. */
+export class GraphdbNeptuneSetup extends GraphdbSetup<
+  GraphdbNeptune,
+  GraphdbNeptuneOptions,
+  GraphdbNeptuneConf
+> {}
 
 /** Codes of Neptune's answers. */
 const CODES: Readonly<Record<string, GraphErrorClass>> = {
@@ -73,45 +58,48 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
 
 /**
  * An AWS Neptune cluster through its openCypher HTTPS endpoint:
- * `NeptuneDatabase.create('kg').graph({ url }).neptune({ isIam: true, region }).attach()`.
+ * `GraphdbNeptune.create().configure(GRAPHDB_NEPTUNE_CONFIG).attach()` reads `GRAPHDB_NEPTUNE_*`,
+ * `.configure({ url, isIam: true, region })` takes the options.
  * Queries are openCypher with `$name` parameters; the rows are the `results` of the answer.
- * `native` is a `NeptuneClient`. Requests are single HTTPS calls without a login, so `pool`,
- * `connectTimeoutMs`, `user` and `password` are not used.
+ * `native` is a `NeptuneClient`. Requests are single HTTPS calls without a login, so there is no
+ * user, password, pool or connect timeout.
  */
-export class NeptuneDatabase extends GraphDatabase<NeptuneClient> {
+export class GraphdbNeptune extends GraphdbBase<
+  NeptuneClient,
+  GraphdbNeptuneOptions,
+  GraphdbNeptuneConf
+> {
   protected readonly pingQuery: string = 'RETURN 1';
-  private readonly _graph: GraphOptions;
-  private readonly _neptune: NeptuneOptions;
 
   /** The setup of a Neptune cluster. */
-  static create(name?: string): NeptuneSetup {
-    return new NeptuneSetup(name, (o, n) => new NeptuneDatabase(n, o));
+  static create(name?: string): GraphdbNeptuneSetup {
+    return new GraphdbNeptuneSetup(
+      name,
+      (settings, n) => new GraphdbNeptune(n, settings),
+      GraphdbNeptuneConfig,
+    );
   }
 
   /** @throws {DeveloperError} `leyyo.graphdb.neptune.missing-region` with `isIam` and no region. */
-  protected constructor(name: string | undefined, options: Readonly<NeptuneSetupOptions>) {
-    super('neptune', name);
-    // attach() checks that .graph(...) was called.
-    this._graph = options.graph ?? { url: '' };
-    this._neptune = options.neptune ?? {};
-    if (this._neptune.isIam === true && this._neptune.region === undefined) {
-      throw new DeveloperError(
-        'leyyo.graphdb.neptune.missing-region',
-        'Neptune with IAM authentication needs .neptune({ region })',
-        { database: this.name },
-      );
+  protected constructor(
+    name: string,
+    settings: GraphdbSettings<GraphdbNeptuneOptions, GraphdbNeptuneConf>,
+  ) {
+    super('neptune', name, settings);
+    if ('options' in settings) {
+      this._checkRegion(settings.options);
     }
   }
 
   protected async open(): Promise<NeptuneClient> {
-    const { isIam, region } = this._neptune;
+    const options = this.resolved();
+    this._checkRegion(options);
+    const { url, isIam, region, queryTimeoutMs } = options;
     const client = new NeptuneClient({
-      url: this._graph.url,
+      url,
       ...(region === undefined ? {} : { region }),
       ...(isIam === true ? { credentials: await this._credentialsOf() } : {}),
-      ...(this._graph.queryTimeoutMs === undefined
-        ? {}
-        : { timeoutMs: this._graph.queryTimeoutMs }),
+      ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
       mapError: (e, op) => this.mapError(e, op),
     });
     await client.openCypher(this.pingQuery, undefined, { op: 'connect' });
@@ -146,8 +134,9 @@ export class NeptuneDatabase extends GraphDatabase<NeptuneClient> {
    * then (it is large).
    */
   private async _credentialsOf(): Promise<NeptuneCredentialProvider> {
-    if (this._neptune.credentials !== undefined) {
-      return this._neptune.credentials;
+    const { credentials } = this.resolved();
+    if (credentials !== undefined) {
+      return credentials;
     }
     const { defaultProvider } = await import('@aws-sdk/credential-provider-node');
     return defaultProvider();
@@ -156,5 +145,16 @@ export class NeptuneDatabase extends GraphDatabase<NeptuneClient> {
   /** Whether a value is a failed answer of Neptune. */
   private _isFailure(e: unknown): e is NeptuneFailure {
     return typeof e === 'object' && e !== null && !(e instanceof Error) && 'status' in e;
+  }
+
+  /** @throws {DeveloperError} `leyyo.graphdb.neptune.missing-region` with `isIam` and no region. */
+  private _checkRegion(options: GraphdbNeptuneConf): void {
+    if (options.isIam === true && options.region === undefined) {
+      throw new DeveloperError(
+        'leyyo.graphdb.neptune.missing-region',
+        'Neptune with IAM authentication needs a region',
+        { database: this.name },
+      );
+    }
   }
 }

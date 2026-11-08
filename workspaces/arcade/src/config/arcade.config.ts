@@ -1,0 +1,39 @@
+import { Config, Field, Secret } from '@leyyo/core';
+import type { GraphdbServerOptions } from '@leyyo/graphdb';
+import type { ArcadeLanguage } from '../arcade-language.ts';
+
+/** The FQN of `GraphdbArcadeConfig`, its token in `.configure(...)`. */
+export const GRAPHDB_ARCADE_CONFIG = 'leyyo.graphdb.arcade.GraphdbArcadeConfig';
+
+/**
+ * The options of an ArcadeDB connection: the server's (`http://host:2480`; the database is
+ * required, the pool and the connect timeout are not used), and the language of `execute`.
+ */
+export interface GraphdbArcadeOptions extends GraphdbServerOptions {
+  /** The database on the server. */
+  readonly database: string;
+  /** The language of `execute`; `sql` when missing. */
+  readonly language?: ArcadeLanguage | undefined;
+}
+
+/**
+ * The config of an ArcadeDB connection, `GRAPHDB_ARCADE_*`, read only when a connection uses it
+ * (`.configure(GRAPHDB_ARCADE_CONFIG)`). ArcadeDB has no client library, so there are no aliases.
+ * It holds only what ArcadeDB uses: requests are single HTTP calls, so there is no pool and no
+ * connect timeout, and the database is required.
+ */
+@Config(GRAPHDB_ARCADE_CONFIG, { prefix: 'GRAPHDB_ARCADE', onDemand: true })
+export class GraphdbArcadeConfig implements GraphdbArcadeOptions {
+  /** `GRAPHDB_ARCADE_URL`: `http://host:2480`. */
+  @Field('text') url!: string;
+  /** `GRAPHDB_ARCADE_DATABASE`: the database on the server. */
+  @Field('text') database!: string;
+  /** `GRAPHDB_ARCADE_USER`: the user. */
+  @Field('text | undefined') user: string | undefined;
+  /** `GRAPHDB_ARCADE_PASSWORD`: the password. */
+  @Field('text | undefined') @Secret() password: string | undefined;
+  /** `GRAPHDB_ARCADE_QUERY_TIMEOUT_MS`: how long a query may run. */
+  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  /** `GRAPHDB_ARCADE_LANGUAGE`: the language of `execute`; `sql` when missing. */
+  @Field('leyyo.graphdb.arcade.ArcadeLanguage | undefined') language: ArcadeLanguage | undefined;
+}

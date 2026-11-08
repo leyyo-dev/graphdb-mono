@@ -1,8 +1,10 @@
 import {
   GraphConflictError,
   GraphConstraintError,
-  GraphDatabase,
-  GraphSetup,
+  GraphdbBase,
+  GraphdbSetup,
+  type GraphdbServerOptions,
+  type GraphdbSettings,
   type GraphErrorClass,
   type GraphParams,
 } from '@leyyo/graphdb';
@@ -27,18 +29,25 @@ export class FakeLibraryError extends Error {
 }
 
 /** A graph driver over the fake client, for the tests of the base. */
-export class FakeDatabase extends GraphDatabase<FakeClient> {
+export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> {
   /** When set, `open` fails with it. */
   failOpen: Error | undefined;
 
   protected readonly pingQuery = 'PING';
 
-  static create(name?: string): GraphSetup<FakeDatabase> {
-    return new GraphSetup<FakeDatabase>(name, (_o, n) => new FakeDatabase(n));
+  static create(name?: string): GraphdbSetup<FakeDatabase, GraphdbServerOptions> {
+    return new GraphdbSetup<FakeDatabase, GraphdbServerOptions>(
+      name,
+      (settings, n) => new FakeDatabase(n, settings),
+      undefined,
+    );
   }
 
-  protected constructor(name: string | undefined) {
-    super('fake', name);
+  protected constructor(
+    name: string,
+    settings: GraphdbSettings<GraphdbServerOptions, GraphdbServerOptions>,
+  ) {
+    super('fake', name, settings);
   }
 
   protected open(): Promise<FakeClient> {
@@ -81,7 +90,11 @@ export class FakeDatabase extends GraphDatabase<FakeClient> {
 
 /** Another driver class, for the class checks of the pool. */
 export class OtherDatabase extends FakeDatabase {
-  static override create(name?: string): GraphSetup<FakeDatabase> {
-    return new GraphSetup<FakeDatabase>(name, (_o, n) => new OtherDatabase(n));
+  static override create(name?: string): GraphdbSetup<FakeDatabase, GraphdbServerOptions> {
+    return new GraphdbSetup<FakeDatabase, GraphdbServerOptions>(
+      name,
+      (settings, n) => new OtherDatabase(n, settings),
+      undefined,
+    );
   }
 }

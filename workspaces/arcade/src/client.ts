@@ -41,7 +41,7 @@ export interface ArcadeClientOptions {
 }
 
 /**
- * The client of ArcadeDB's HTTP API for one database, the `native` of `ArcadeDatabase`. It throws
+ * The client of ArcadeDB's HTTP API for one database, the `native` of `GraphdbArcade`. It throws
  * the error classes of `@leyyo/graphdb` already.
  */
 export class ArcadeClient {
@@ -54,7 +54,7 @@ export class ArcadeClient {
   private readonly _authorization: string | undefined;
   private readonly _options: ArcadeClientOptions;
 
-  /** Takes where the database is and how to log in; `ArcadeDatabase` creates it. */
+  /** Takes where the database is and how to log in; `GraphdbArcade` creates it. */
   constructor(options: ArcadeClientOptions) {
     this._options = options;
     this.url = options.url.replace(/\/+$/, '');

@@ -3,46 +3,20 @@ import {
   GraphAuthenticationError,
   GraphConflictError,
   GraphConstraintError,
-  GraphDatabase,
+  GraphdbBase,
   GraphQueryError,
-  GraphSetup,
+  GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
-  type GraphOptions,
   type GraphParams,
-  type GraphSetupOptions,
+  type GraphdbSettings,
 } from '@leyyo/graphdb';
+import { GraphdbArcadeConfig, type GraphdbArcadeOptions } from './config/arcade.config.ts';
 import { ArcadeLanguageItems, type ArcadeLanguage } from './arcade-language.ts';
 import { ArcadeClient, type ArcadeFailure } from './client.ts';
 
-/** The options of `.arcade(...)`. */
-export interface ArcadeOptions {
-  /** The language of `execute`; `sql` when missing. */
-  readonly language?: ArcadeLanguage;
-}
-
-/** The options of `.graph(...)` for ArcadeDB: the database is required. */
-export interface ArcadeGraphOptions extends GraphOptions {
-  /** The database on the server. */
-  readonly database: string;
-}
-
-/** Options an ArcadeDB setup collects, by setup method. */
-export interface ArcadeSetupOptions extends GraphSetupOptions<ArcadeGraphOptions> {
-  readonly arcade?: ArcadeOptions;
-}
-
-/** The setup of `ArcadeDatabase`: `.graph(...)`, `.arcade(...)`, `.attach()`. */
-export class ArcadeSetup extends GraphSetup<
-  ArcadeDatabase,
-  ArcadeGraphOptions,
-  ArcadeSetupOptions
-> {
-  /** The options of ArcadeDB's HTTP API: the language of `execute`. */
-  arcade(options: ArcadeOptions): this {
-    return this.set('arcade', options);
-  }
-}
+/** The setup of `GraphdbArcade`: `.configure(...)` and `.attach()`; it takes no `.native(...)`. */
+export class GraphdbArcadeSetup extends GraphdbSetup<GraphdbArcade, GraphdbArcadeOptions> {}
 
 /** The last part of the Java class of an exception on the server. */
 const EXCEPTIONS: Readonly<Record<string, GraphErrorClass>> = {
@@ -83,47 +57,52 @@ const PINGS: Readonly<Partial<Record<ArcadeLanguage, string>>> = {
 
 /**
  * An ArcadeDB database through its HTTP API:
- * `ArcadeDatabase.create('kg').graph({ url: 'http://db:2480', database: 'kg', user, password }).attach()`.
- * `execute` runs a command in the language of `.arcade(...)` (`sql` by default) with named
+ * `GraphdbArcade.create().configure(GRAPHDB_ARCADE_CONFIG).attach()` reads `GRAPHDB_ARCADE_*`,
+ * `.configure({ url: 'http://db:2480', database: 'kg', user, password })` takes the options.
+ * `execute` runs a command in the `language` of the options (`sql` by default) with named
  * parameters (`:name` in SQL, `$name` in Cypher); the rows are the `result` of the answer.
  * `native` is an `ArcadeClient`, which runs in any language. Requests are single HTTP calls, so
  * `pool` and `connectTimeoutMs` are not used.
  */
-export class ArcadeDatabase extends GraphDatabase<ArcadeClient> {
-  protected readonly pingQuery: string;
-  private readonly _graph: ArcadeGraphOptions;
-  private readonly _language: ArcadeLanguage;
-
+export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOptions> {
   /** The setup of an ArcadeDB database. */
-  static create(name?: string): ArcadeSetup {
-    return new ArcadeSetup(name, (o, n) => new ArcadeDatabase(n, o));
+  static create(name?: string): GraphdbArcadeSetup {
+    return new GraphdbArcadeSetup(
+      name,
+      (settings, n) => new GraphdbArcade(n, settings),
+      GraphdbArcadeConfig,
+    );
   }
 
-  /** @throws {DeveloperError} `leyyo.graphdb.arcade.unknown-language`. */
-  protected constructor(name: string | undefined, options: Readonly<ArcadeSetupOptions>) {
-    super('arcade', name);
-    // attach() checks that .graph(...) was called.
-    this._graph = options.graph ?? { url: '', database: '' };
-    this._language = options.arcade?.language ?? 'sql';
-    if (!(ArcadeLanguageItems as readonly string[]).includes(this._language)) {
-      throw new DeveloperError(
-        'leyyo.graphdb.arcade.unknown-language',
-        'An unknown language of ArcadeDB',
-        {
-          database: this.name,
-          language: this._language,
-        },
-      );
+  /** @throws {DeveloperError} `leyyo.graphdb.arcade.unknown-language` for options of code. */
+  protected constructor(
+    name: string,
+    settings: GraphdbSettings<GraphdbArcadeOptions, GraphdbArcadeOptions>,
+  ) {
+    super('arcade', name, settings);
+    if ('options' in settings) {
+      const language = settings.options.language ?? 'sql';
+      if (!(ArcadeLanguageItems as readonly string[]).includes(language)) {
+        throw new DeveloperError(
+          'leyyo.graphdb.arcade.unknown-language',
+          'An unknown language of ArcadeDB',
+          { database: this.name, language },
+        );
+      }
     }
-    this.pingQuery = PINGS[this._language] ?? 'SELECT 1';
+  }
+
+  /** The query of the health check, in the language of the connection. */
+  protected get pingQuery(): string {
+    return PINGS[this._language()] ?? 'SELECT 1';
   }
 
   protected async open(): Promise<ArcadeClient> {
-    const graph = this._graph;
+    const graph = this.resolved();
     const client = new ArcadeClient({
       url: graph.url,
       database: graph.database,
-      language: this._language,
+      language: this._language(),
       ...(graph.user === undefined ? {} : { user: graph.user }),
       ...(graph.password === undefined ? {} : { password: graph.password }),
       ...(graph.queryTimeoutMs === undefined ? {} : { timeoutMs: graph.queryTimeoutMs }),
@@ -158,5 +137,10 @@ export class ArcadeDatabase extends GraphDatabase<ArcadeClient> {
   /** Whether a value is a failed answer of the server. */
   private _isFailure(e: unknown): e is ArcadeFailure {
     return typeof e === 'object' && e !== null && !(e instanceof Error) && 'status' in e;
+  }
+
+  /** The language of `execute`. */
+  private _language(): ArcadeLanguage {
+    return this.resolved().language ?? 'sql';
   }
 }

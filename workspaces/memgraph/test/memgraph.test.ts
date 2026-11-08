@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GraphConflictError,
   GraphConstraintError,
@@ -6,35 +6,22 @@ import {
   GraphQueryError,
   GraphUnavailableError,
   graphs,
-  type GraphOptions,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
-import { Neo4jDatabase } from '@leyyo/graphdb-neo4j';
-import { MemgraphDatabase } from '@leyyo/graphdb-memgraph';
+import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
+import { GRAPHDB_MEMGRAPH_CONFIG, GraphdbMemgraph } from '@leyyo/graphdb-memgraph';
+import { config, ConfigLoadError, envSource } from '@leyyo/core';
 
-// Runs against a real server when MEMGRAPH_URL is set (bolt://host:port, with user:password@ when
-// the server has users); skipped otherwise.
-const url = process.env['MEMGRAPH_URL'];
-
-/** The options of `.graph(...)` from a connection URL. */
-function optionsOf(value: string): GraphOptions {
-  const parsed = new URL(value);
-  return {
-    url: `${parsed.protocol}//${parsed.host}`,
-    ...(parsed.username === ''
-      ? {}
-      : {
-          user: decodeURIComponent(parsed.username),
-          password: decodeURIComponent(parsed.password),
-        }),
-  };
-}
+// Runs against a real server when GRAPHDB_MEMGRAPH_URL is set (bolt://host:7687, with GRAPHDB_MEMGRAPH_USER,
+// _PASSWORD and _DATABASE as the server needs); skipped otherwise.
+const server = graphServerOf('GRAPHDB_MEMGRAPH');
+const url = server?.url;
 
 describe.skipIf(url === undefined)('[2] Memgraph server', () => {
   graphSuite(2, {
     attach: (name) =>
-      MemgraphDatabase.create(name)
-        .graph(optionsOf(url ?? ''))
+      GraphdbMemgraph.create(name)
+        .configure(server ?? { url: '' })
         .attach(),
     dialect: {
       prepare: async (db, scope) => {
@@ -74,7 +61,7 @@ describe('[3.1] error mapping', () => {
   ): Error => Object.assign(new Error(message), { code });
 
   it('[3.1.1] maps the messages of Memgraph and the codes of the driver', () => {
-    const db = MemgraphDatabase.create().graph({ url: 'bolt://localhost' }).attach();
+    const db = GraphdbMemgraph.create().configure({ url: 'bolt://localhost' }).attach();
     const cases: [Error, unknown][] = [
       [
         memgraphError('Unable to commit due to unique constraint violation on :L(id)'),
@@ -99,10 +86,29 @@ describe('[3.1] error mapping', () => {
     }
   });
 
-  it('[3.1.2] is a Neo4jDatabase of its own tech', () => {
-    const db = MemgraphDatabase.create('mg').graph({ url: 'bolt://localhost' }).attach();
+  it('[3.1.2] is a GraphdbNeo4j of its own tech', () => {
+    const db = GraphdbMemgraph.create('mg').configure({ url: 'bolt://localhost' }).attach();
     expect(db.tech).toBe('memgraph');
-    expect(graphs.get(Neo4jDatabase, 'mg')).toBe(db);
-    expect(graphs.get(MemgraphDatabase, 'mg')).toBe(db);
+    expect(graphs.get(GraphdbNeo4j, 'mg')).toBe(db);
+    expect(graphs.get(GraphdbMemgraph, 'mg')).toBe(db);
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] reads GRAPHDB_MEMGRAPH_* and never falls back to GRAPHDB_NEO4J_* (dsr.5.7)', async () => {
+    vi.stubEnv('GRAPHDB_NEO4J_URL', 'neo4j://not-read:7687');
+    vi.stubEnv('GRAPHDB_MEMGRAPH_URL', undefined);
+    const missing = GraphdbMemgraph.create('missing').configure(GRAPHDB_MEMGRAPH_CONFIG).attach();
+    vi.stubEnv('GRAPHDB_MEMGRAPH_GRAPH_URL', 'bolt://memgraph:7687');
+    const db = GraphdbMemgraph.create('graph').configure(GRAPHDB_MEMGRAPH_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(db.$leyyo.options().url).toBe('bolt://memgraph:7687');
+    await expect(missing.connect()).rejects.toBeInstanceOf(ConfigLoadError);
   });
 });

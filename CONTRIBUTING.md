@@ -28,9 +28,12 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- Graph databases are not providers (`prv.6.1`): a driver extends `GraphDatabase`, its setup
-  `GraphSetup`; `.attach()` adds the connection to the pool (`graphs.get(name)`, `@InjectGraph`),
-  and `GraphHost` opens and closes them with the lifecycle.
+- Graph databases are data sources (the leyyo `dsr` rule), not providers (`prv.6.1`): a driver
+  `Graphdb{Driver}` extends `GraphdbBase`, its setup `GraphdbSetup` (`.configure(...)`,
+  `.native(...)`, `.attach()`); its config `Graphdb{Driver}Config` (`GRAPHDB_{DRIVER}_*`, most
+  extending `GraphdbServerConfig`) is on demand. `.attach()` adds the connection to the pool
+  (`graphs.get(name)`, `main` by default, `@InjectGraph`), and `GraphHost` opens and closes them
+  with the lifecycle.
 - A driver maps the errors of its library to the error classes of `@leyyo/graphdb` in
   `errorClassOf`. A client of our own (ArcadeDB, Neptune) throws them itself.
 - When the application has imported `@leyyo/app-infra`, `GraphHost` registers a non-critical
@@ -47,20 +50,22 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Test runs are quiet: console output shows only for failing tests.
-- The memory graph of `@leyyo/graphdb/testing` (`MemoryGraphDatabase`, `prv.6.8`) runs the shared
+- The memory graph of `@leyyo/graphdb/testing` (`GraphdbMemory`, `prv.6.8`) runs the shared
   suite always, without a server.
-- Every driver runs the shared suite of `@leyyo/graphdb/testing` (`graphSuite`) when its URL is
-  set and is skipped otherwise; each also has tests without a server (error mapping, a fake HTTP
-  server for ArcadeDB and Neptune):
-  | Variable       | Form                                                   | Local container                  |
-  | -------------- | ------------------------------------------------------ | -------------------------------- |
-  | `NEO4J_URL`    | `neo4j://user:password@host:7687[/database]`           | `neo4j:5`                        |
-  | `MEMGRAPH_URL` | `bolt://[user:password@]host:7687`                     | `memgraph/memgraph`              |
-  | `DGRAPH_URL`   | `dgraph://[user:password@]host:9080`                   | `dgraph/standalone`              |
-  | `ARANGO_URL`   | `http://user:password@host:8529/database`              | `arangodb:3.12`                  |
-  | `ARCADE_URL`   | `http://user:password@host:2480/database`              | `arcadedata/arcadedb`            |
-  | `GREMLIN_URL`  | `ws://[user:password@]host:8182/gremlin` (TinkerGraph) | `tinkerpop/gremlin-server:3.7.3` |
-  | `NEPTUNE_URL`  | `https://host:8182`, with `NEPTUNE_REGION` for IAM     | none                             |
+- Every driver runs the shared suite of `@leyyo/graphdb/testing` (`graphSuite`) when its own keys
+  are set (`dsr.7.1`; `graphServerOf('GRAPHDB_NEO4J')` reads `_URL`, `_USER`, `_PASSWORD`,
+  `_DATABASE`) and is skipped otherwise; each also has tests without a server (error mapping, a
+  fake HTTP server for ArcadeDB and Neptune). Their values are in the "Env" blocks of the Docker
+  catalog:
+  | Keys                                                         | Local container |
+  | ------------------------------------------------------------ | --------------- |
+  | `GRAPHDB_NEO4J_URL`, `_USER`, `_PASSWORD`, `_DATABASE`       | `my-neo4j`      |
+  | `GRAPHDB_MEMGRAPH_URL`, `_USER`, `_PASSWORD`                 | `my-memgraph`   |
+  | `GRAPHDB_DGRAPH_URL`                                         | `my-dgraph`     |
+  | `GRAPHDB_ARANGO_URL`, `_USER`, `_PASSWORD`, `_DATABASE`      | `my-arangodb`   |
+  | `GRAPHDB_ARCADE_URL`, `_USER`, `_PASSWORD`, `_DATABASE`      | `my-arcadedb`   |
+  | `GRAPHDB_GREMLIN_URL` (TinkerGraph)                          | `my-gremlin`    |
+  | `GRAPHDB_NEPTUNE_URL`, with `GRAPHDB_NEPTUNE_REGION` for IAM | none            |
 - The suite works in a scope of its own (a label, a collection, predicates), so a shared server is
   fine. ArcadeDB needs its database first:
   `JAVA_OPTS="-Darcadedb.server.rootPassword=... -Darcadedb.server.defaultDatabases=kg[root]"`.

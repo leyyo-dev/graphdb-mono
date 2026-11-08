@@ -1,6 +1,6 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -11,18 +11,20 @@ import {
   graphs,
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
-import { NeptuneDatabase } from '@leyyo/graphdb-neptune';
+import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';
 
-// Runs against a real cluster when NEPTUNE_URL is set (https://host:port); with NEPTUNE_REGION
-// the requests are signed with the credentials of the AWS default chain. Skipped otherwise.
-const url = process.env['NEPTUNE_URL'];
-const region = process.env['NEPTUNE_REGION'];
+// Runs against a real cluster when GRAPHDB_NEPTUNE_URL is set (https://host:port); with
+// GRAPHDB_NEPTUNE_REGION the requests are signed with the credentials of the AWS default chain.
+// Skipped otherwise.
+const url = process.env['GRAPHDB_NEPTUNE_URL'];
+const region = process.env['GRAPHDB_NEPTUNE_REGION'];
 
 describe.skipIf(url === undefined)('[2] Neptune cluster', () => {
   graphSuite(2, {
     attach: (name) => {
-      const setup = NeptuneDatabase.create(name).graph({ url: url ?? '' });
-      return (region === undefined ? setup : setup.neptune({ isIam: true, region })).attach();
+      return GraphdbNeptune.create(name)
+        .configure({ url: url ?? '', ...(region === undefined ? {} : { isIam: true, region }) })
+        .attach();
     },
     dialect: {
       cleanup: async (db, scope) => {
@@ -85,7 +87,7 @@ describe('[3.1] against a fake server', () => {
     Promise.resolve({ accessKeyId: 'AKIDTEST', secretAccessKey: 'secret', sessionToken: 'token' });
 
   it('[3.1.1] sends the query and its parameters as a form, unsigned without IAM', async () => {
-    const db = NeptuneDatabase.create().graph({ url: base }).attach();
+    const db = GraphdbNeptune.create().configure({ url: base }).attach();
     await db.connect();
     reply = { status: 200, body: { results: [{ n: 7 }] } };
     expect(await db.execute('RETURN $n AS n', { n: 7 })).toEqual({ rows: [{ n: 7 }] });
@@ -97,9 +99,8 @@ describe('[3.1] against a fake server', () => {
   });
 
   it('[3.1.2] signs every request with SigV4 for neptune-db when IAM is on', async () => {
-    const db = NeptuneDatabase.create()
-      .graph({ url: base })
-      .neptune({ isIam: true, region: 'eu-west-1', credentials })
+    const db = GraphdbNeptune.create()
+      .configure({ url: base, isIam: true, region: 'eu-west-1', credentials })
       .attach();
     await db.connect();
     await db.ping();
@@ -114,7 +115,7 @@ describe('[3.1] against a fake server', () => {
   });
 
   it('[3.1.3] maps the codes of Neptune and the statuses', async () => {
-    const db = NeptuneDatabase.create().graph({ url: base }).attach();
+    const db = GraphdbNeptune.create().configure({ url: base }).attach();
     await db.connect();
     const cases: [string | undefined, number, unknown][] = [
       ['ConstraintViolationException', 400, GraphConstraintError],
@@ -137,7 +138,7 @@ describe('[3.1] against a fake server', () => {
   });
 
   it('[3.1.4] a cluster that cannot be reached stops connect', async () => {
-    const db = NeptuneDatabase.create().graph({ url: 'http://127.0.0.1:1' }).attach();
+    const db = GraphdbNeptune.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     const error = await db.connect().then(
       () => undefined,
       (e: unknown) => e,
@@ -147,8 +148,30 @@ describe('[3.1] against a fake server', () => {
   });
 
   it('[3.1.5] IAM without a region stops the attach', () => {
-    expect(() =>
-      NeptuneDatabase.create().graph({ url: base }).neptune({ isIam: true }).attach(),
-    ).toThrow(DeveloperError);
+    expect(() => GraphdbNeptune.create().configure({ url: base, isIam: true }).attach()).toThrow(
+      DeveloperError,
+    );
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] AWS_REGION is the alias of GRAPHDB_NEPTUNE_REGION', () => {
+    vi.stubEnv('GRAPHDB_NEPTUNE_REGION', undefined);
+    vi.stubEnv('GRAPHDB_NEPTUNE_URL', 'https://neptune:8182');
+    vi.stubEnv('GRAPHDB_NEPTUNE_IS_IAM', 'true');
+    vi.stubEnv('AWS_REGION', 'eu-west-1');
+    const db = GraphdbNeptune.create().configure(GRAPHDB_NEPTUNE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(db.$leyyo.options()).toMatchObject({
+      url: 'https://neptune:8182',
+      isIam: true,
+      region: 'eu-west-1',
+    });
   });
 });

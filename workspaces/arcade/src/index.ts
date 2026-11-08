@@ -2,12 +2,11 @@ import './guard.ts';
 import './literals.ts';
 
 export {
-  ArcadeDatabase,
-  ArcadeSetup,
-  type ArcadeGraphOptions,
-  type ArcadeOptions,
-  type ArcadeSetupOptions,
-} from './arcade.ts';
+  GRAPHDB_ARCADE_CONFIG,
+  GraphdbArcadeConfig,
+  type GraphdbArcadeOptions,
+} from './config/arcade.config.ts';
+export { GraphdbArcade, GraphdbArcadeSetup } from './arcade.ts';
 export { ArcadeLanguageItems, type ArcadeLanguage } from './arcade-language.ts';
 export {
   ArcadeClient,

@@ -1,11 +1,12 @@
 import './guard.ts';
 
 export {
-  NeptuneDatabase,
-  NeptuneSetup,
-  type NeptuneOptions,
-  type NeptuneSetupOptions,
-} from './neptune.ts';
+  GRAPHDB_NEPTUNE_CONFIG,
+  GraphdbNeptuneConfig,
+  type GraphdbNeptuneConf,
+  type GraphdbNeptuneOptions,
+} from './config/neptune.config.ts';
+export { GraphdbNeptune, GraphdbNeptuneSetup } from './neptune.ts';
 export {
   NeptuneClient,
   type NeptuneCallOptions,

@@ -7,32 +7,20 @@ import {
   GraphQueryError,
   GraphUnavailableError,
   graphs,
-  type GraphOptions,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
-import { ArangoDatabase, type Database } from '@leyyo/graphdb-arango';
+import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { GraphdbArango, type Database } from '@leyyo/graphdb-arango';
 
-// Runs against a real server when ARANGO_URL is set (http://user:password@host:port/database);
-// skipped otherwise.
-const url = process.env['ARANGO_URL'];
-
-/** The options of `.graph(...)` from a connection URL. */
-function optionsOf(value: string): GraphOptions {
-  const parsed = new URL(value);
-  const database = parsed.pathname.slice(1);
-  return {
-    url: `${parsed.protocol}//${parsed.host}`,
-    user: decodeURIComponent(parsed.username),
-    password: decodeURIComponent(parsed.password),
-    ...(database === '' ? {} : { database }),
-  };
-}
+// Runs against a real server when GRAPHDB_ARANGO_URL is set (http://host:8529, with GRAPHDB_ARANGO_USER,
+// _PASSWORD and _DATABASE as the server needs); skipped otherwise.
+const server = graphServerOf('GRAPHDB_ARANGO');
+const url = server?.url;
 
 describe.skipIf(url === undefined)('[2] ArangoDB server', () => {
   graphSuite(2, {
     attach: (name) =>
-      ArangoDatabase.create(name)
-        .graph(optionsOf(url ?? ''))
+      GraphdbArango.create(name)
+        .configure(server ?? { url: '' })
         .attach(),
     dialect: {
       prepare: async (db, scope) => {
@@ -76,7 +64,7 @@ describe('[3.1] error mapping', () => {
     Object.assign(new Error('failed'), { isArangoError: true, errorNum, code });
 
   it('[3.1.1] maps the error numbers of ArangoDB', () => {
-    const db = ArangoDatabase.create().graph({ url: 'http://localhost:8529' }).attach();
+    const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
     const cases: [number, unknown][] = [
       [1210, GraphConstraintError],
       [1200, GraphConflictError],
@@ -94,7 +82,7 @@ describe('[3.1] error mapping', () => {
   });
 
   it('[3.1.2] a server that cannot be reached stops connect', async () => {
-    const db = ArangoDatabase.create().graph({ url: 'http://127.0.0.1:1' }).attach();
+    const db = GraphdbArango.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
     expect(db.isConnected).toBe(false);
   });

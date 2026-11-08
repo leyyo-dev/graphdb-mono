@@ -1,11 +1,11 @@
 import { DeveloperError } from '@leyyo/core';
-import type { GraphDatabase } from './database.ts';
+import { GRAPHDB_DEFAULT_NAME, type GraphdbBase } from './base.ts';
 
 /**
  * A class of graph connections, abstract ones included. Only its prototype and name are needed, so
  * classes with a protected constructor (every driver) fit too.
  */
-export interface GraphDatabaseClass<D extends GraphDatabase> {
+export interface GraphdbBaseClass<D extends GraphdbBase> {
   /** The prototype every connection of the class has. */
   readonly prototype: D;
   /** The class name, for messages. */
@@ -15,39 +15,39 @@ export interface GraphDatabaseClass<D extends GraphDatabase> {
 /** The graph connections of the process, by name. */
 export interface GraphPool {
   /**
-   * The connection of the name (`default` when none is given).
+   * The connection of the name (`main` when none is given).
    * @throws {DeveloperError} `leyyo.graphdb.not-found` when there is none.
    */
-  get(name?: string): GraphDatabase;
+  get(name?: string): GraphdbBase;
   /**
-   * The connection of the name, typed by its class (`default` when no name is given).
+   * The connection of the name, typed by its class (`main` when no name is given).
    * @throws {DeveloperError} `leyyo.graphdb.not-found` when there is none, `leyyo.graphdb.wrong-class`
    * when it is of another class.
    */
-  get<D extends GraphDatabase>(cls: GraphDatabaseClass<D>, name?: string): D;
+  get<D extends GraphdbBase>(cls: GraphdbBaseClass<D>, name?: string): D;
   /** The connection of the name, or `undefined`. */
-  find(name?: string): GraphDatabase | undefined;
+  find(name?: string): GraphdbBase | undefined;
   /** Every connection, in the order they were attached. */
-  list(): GraphDatabase[];
+  list(): GraphdbBase[];
   /** Only for tests: forgets every connection and setup without closing them. */
   $testReset(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
 export class GraphPoolImpl implements GraphPool {
-  private readonly _databases = new Map<string, GraphDatabase>();
+  private readonly _databases = new Map<string, GraphdbBase>();
   private readonly _pending = new Set<object>();
 
   /** The connection of the name. */
-  get(name?: string): GraphDatabase;
+  get(name?: string): GraphdbBase;
   /** The connection of the name, typed by its class. */
-  get<D extends GraphDatabase>(cls: GraphDatabaseClass<D>, name?: string): D;
-  get<D extends GraphDatabase>(
-    clsOrName?: string | GraphDatabaseClass<D>,
+  get<D extends GraphdbBase>(cls: GraphdbBaseClass<D>, name?: string): D;
+  get<D extends GraphdbBase>(
+    clsOrName?: string | GraphdbBaseClass<D>,
     name?: string,
-  ): GraphDatabase | D {
+  ): GraphdbBase | D {
     const cls = typeof clsOrName === 'string' ? undefined : clsOrName;
-    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? 'default';
+    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? GRAPHDB_DEFAULT_NAME;
     const found = this._databases.get(given);
     if (found === undefined) {
       throw new DeveloperError('leyyo.graphdb.not-found', 'No graph connection of this name', {
@@ -64,11 +64,11 @@ export class GraphPoolImpl implements GraphPool {
     return found;
   }
 
-  find(name = 'default'): GraphDatabase | undefined {
+  find(name = GRAPHDB_DEFAULT_NAME): GraphdbBase | undefined {
     return this._databases.get(name);
   }
 
-  list(): GraphDatabase[] {
+  list(): GraphdbBase[] {
     return [...this._databases.values()];
   }
 
@@ -82,11 +82,16 @@ export class GraphPoolImpl implements GraphPool {
     this._pending.add(setup);
   }
 
+  /** Forgets a setup that was built outside the pool (`GraphdbSetup.$leyyo.build()`). */
+  untrack(setup: object): void {
+    this._pending.delete(setup);
+  }
+
   /**
    * Adds an attached connection.
    * @throws {DeveloperError} `leyyo.graphdb.duplicate-name`.
    */
-  add(setup: object, database: GraphDatabase): void {
+  add(setup: object, database: GraphdbBase): void {
     this._pending.delete(setup);
     if (this._databases.has(database.name)) {
       throw new DeveloperError(

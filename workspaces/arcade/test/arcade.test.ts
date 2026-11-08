@@ -10,34 +10,22 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
+import { graphServerOf, graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
 import {
-  ArcadeDatabase,
-  type ArcadeGraphOptions,
+  GraphdbArcade,
+  type GraphdbArcadeOptions,
   type ArcadeLanguage,
 } from '@leyyo/graphdb-arcade';
 
-// Runs against a real server when ARCADE_URL is set (http://user:password@host:port/database);
-// skipped otherwise.
-const url = process.env['ARCADE_URL'];
-
-/** The options of `.graph(...)` from a connection URL. */
-function optionsOf(value: string): ArcadeGraphOptions {
-  const parsed = new URL(value);
-  return {
-    url: `${parsed.protocol}//${parsed.host}`,
-    database: parsed.pathname.slice(1),
-    user: decodeURIComponent(parsed.username),
-    password: decodeURIComponent(parsed.password),
-  };
-}
+// Runs against a real server when GRAPHDB_ARCADE_URL is set (http://host:2480, with
+// GRAPHDB_ARCADE_DATABASE, _USER and _PASSWORD); skipped otherwise.
+const found = graphServerOf('GRAPHDB_ARCADE');
+const url = found?.url;
+const server: GraphdbArcadeOptions = { ...found, url: url ?? '', database: found?.database ?? '' };
 
 describe.skipIf(url === undefined)('[2] ArcadeDB server', () => {
   graphSuite(2, {
-    attach: (name) =>
-      ArcadeDatabase.create(name)
-        .graph(optionsOf(url ?? ''))
-        .attach(),
+    attach: (name) => GraphdbArcade.create(name).configure(server).attach(),
     dialect: {
       prepare: async (db, scope) => {
         await db.execute(`CREATE VERTEX TYPE ${scope}`);
@@ -66,9 +54,8 @@ describe.skipIf(url === undefined)('[2] ArcadeDB server', () => {
     });
 
     it('[2.4.1] runs Cypher when the connection says so, and any language through native', async () => {
-      const db = ArcadeDatabase.create('cypher')
-        .graph(optionsOf(url ?? ''))
-        .arcade({ language: 'cypher' })
+      const db = GraphdbArcade.create('cypher')
+        .configure({ ...server, language: 'cypher' })
         .attach();
       await db.connect();
       expect((await db.execute('RETURN $n AS n', { n: 7 })).rows).toEqual([{ n: 7 }]);
@@ -117,14 +104,16 @@ describe('[3.1] against a fake server', () => {
   });
 
   /** A connection to the fake server, opened. */
-  async function opened(language?: ArcadeLanguage): Promise<ArcadeDatabase> {
-    const setup = ArcadeDatabase.create().graph({
-      url: `${base}/`,
-      database: 'kg',
-      user: 'root',
-      password: 'secret',
-    });
-    const db = (language === undefined ? setup : setup.arcade({ language })).attach();
+  async function opened(language?: ArcadeLanguage): Promise<GraphdbArcade> {
+    const db = GraphdbArcade.create()
+      .configure({
+        url: `${base}/`,
+        database: 'kg',
+        user: 'root',
+        password: 'secret',
+        ...(language === undefined ? {} : { language }),
+      })
+      .attach();
     await db.connect();
     return db;
   }
@@ -168,8 +157,8 @@ describe('[3.1] against a fake server', () => {
   });
 
   it('[3.1.3] a server that cannot be reached stops connect', async () => {
-    const db = ArcadeDatabase.create()
-      .graph({ url: 'http://127.0.0.1:1', database: 'kg' })
+    const db = GraphdbArcade.create()
+      .configure({ url: 'http://127.0.0.1:1', database: 'kg' })
       .attach();
     const error = await db.connect().then(
       () => undefined,
@@ -181,9 +170,8 @@ describe('[3.1] against a fake server', () => {
 
   it('[3.1.4] an unknown language stops the attach', () => {
     expect(() =>
-      ArcadeDatabase.create()
-        .graph({ url: base, database: 'kg' })
-        .arcade({ language: 'sparql' as ArcadeLanguage })
+      GraphdbArcade.create()
+        .configure({ url: base, database: 'kg', language: 'sparql' as ArcadeLanguage })
         .attach(),
     ).toThrow(DeveloperError);
   });

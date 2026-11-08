@@ -32,18 +32,18 @@ same setup, the same `execute` and the same errors, and puts them into the lifec
 
 ```ts
 import { Injectable } from '@leyyo/core';
-import { InjectGraph, type GraphDatabase } from '@leyyo/graphdb';
-import { ArangoDatabase } from '@leyyo/graphdb-arango';
+import { InjectGraph, type GraphdbBase } from '@leyyo/graphdb';
+import { GRAPHDB_ARANGO_CONFIG, GraphdbArango } from '@leyyo/graphdb-arango';
 
-ArangoDatabase.create('social')
-  .graph({ url: 'http://db:8529', database: 'social', user, password }) // the same for every driver
-  .arango({ loadBalancingStrategy: 'ROUND_ROBIN' }) // the library's own options
+GraphdbArango.create('social')
+  .configure(GRAPHDB_ARANGO_CONFIG) // GRAPHDB_ARANGO_SOCIAL_*, or the options: { url, database, ... }
+  .native({ loadBalancingStrategy: 'ROUND_ROBIN' }) // the library's own options
   .attach(); // opens at bootstrap, closes at shutdown
 
 @Injectable()
 class FriendService {
-  @InjectGraph('social') accessor db!: GraphDatabase;
-  @InjectGraph(ArangoDatabase, 'social') accessor arango!: ArangoDatabase; // typed `native`
+  @InjectGraph('social') accessor db!: GraphdbBase;
+  @InjectGraph(GraphdbArango, 'social') accessor arango!: GraphdbArango; // typed `native`
 
   async friends(id: string): Promise<unknown[]> {
     const { rows } = await this.db.execute('FOR v IN 1..1 OUTBOUND @id GRAPH "social" RETURN v', {
@@ -84,13 +84,20 @@ graph labels. Without `@leyyo/app-infra` nothing is measured.
 
 ## Testing
 
-`@leyyo/graphdb/testing` has `MemoryGraphDatabase` (for tests of code that uses a graph database)
+Every driver is `Graphdb{Driver}` and extends `GraphdbBase`; its setup takes one `.configure(...)`
+(the options, or the config's token, class or an arrow returning it, read at bootstrap), an
+optional `.native(...)` with the library's own options, and `.attach()`. The name is `main` without
+one; another name reads `GRAPHDB_{DRIVER}_{NAME}_*`. The server's options are the same for every
+driver (`GraphdbServerOptions`: `url`, `database`, `user`, `password`, `pool`, `connectTimeoutMs`,
+`queryTimeoutMs`), and a driver's config extends `GraphdbServerConfig` (`GRAPHDB_{DRIVER}_URL`, ...).
+
+`@leyyo/graphdb/testing` has `GraphdbMemory` (for tests of code that uses a graph database)
 and `graphSuite`, the tests every driver passes; the memory graph passes them too.
 
 ```ts
-import { MemoryGraphDatabase } from '@leyyo/graphdb/testing';
+import { GraphdbMemory } from '@leyyo/graphdb/testing';
 
-const social = MemoryGraphDatabase.create('social').attach(); // no .graph(...): no server
+const social = GraphdbMemory.create('social').configure({}).attach(); // no server
 await social.connect(); // or GraphHost at bootstrap
 
 const graph = social.native; // a MemoryGraph
@@ -113,3 +120,44 @@ is a copy. It runs **no query language**: `execute` refuses every query with a `
 (`leyyo.graphdb.memory.no-query`), so code under test that runs Cypher, AQL or Gremlin needs the
 real database (the URLs in `CONTRIBUTING.md`). No transactions, indexes other than unique ones,
 or persistence: the graph lives as long as the connection object.
+
+<!-- lists:start -->
+
+## Environment variables
+
+None: the package reads no environment variable.
+
+## Errors
+
+The error classes the package defines.
+
+| Error                      | Extends                   | Message                                                                      |
+| -------------------------- | ------------------------- | ---------------------------------------------------------------------------- |
+| `GraphAuthenticationError` | `ServiceUnavailableError` | Graph database {{database}} refused the credentials ({{op}})                 |
+| `GraphConflictError`       | `ConflictError`           | Graph database {{database}} stopped the query for a conflict ({{op}})        |
+| `GraphConstraintError`     | `ConflictError`           | Graph database {{database}} rejected the query: a constraint failed ({{op}}) |
+| `GraphDatabaseError`       | `BaseError`               | Graph database {{database}} failed ({{op}})                                  |
+| `GraphQueryError`          | `BaseError`               | Graph database {{database}} could not run the query ({{op}})                 |
+| `GraphUnavailableError`    | `ServiceUnavailableError` | Graph database {{database}} is unavailable ({{op}})                          |
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                            | Message                                                |
+| ------------------------------- | ------------------------------------------------------ |
+| `leyyo.graphdb.attached`        | This graph setup is already attached; create a new one |
+| `leyyo.graphdb.duplicate-name`  | A graph connection of this name is already attached    |
+| `leyyo.graphdb.invalid-name`    | A graph connection name is kebab-case                  |
+| `leyyo.graphdb.missing-options` | A graph setup needs .configure(...) before .attach()   |
+| `leyyo.graphdb.not-attached`    | A graph setup was created but never attached           |
+| `leyyo.graphdb.not-found`       | No graph connection of this name                       |
+| `leyyo.graphdb.not-open`        | The native client exists once the connection is open   |
+| `leyyo.graphdb.repeated-option` | .${method}() can be called once on a graph setup       |
+| `leyyo.graphdb.wrong-class`     | The graph connection of this name is of another class  |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

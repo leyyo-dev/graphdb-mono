@@ -3,35 +3,31 @@ import {
   GraphAuthenticationError,
   GraphConflictError,
   GraphConstraintError,
-  GraphDatabase,
+  GraphdbBase,
   GraphQueryError,
-  GraphSetup,
+  GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
-  type GraphOptions,
+  type GraphdbServerOptions,
   type GraphParams,
-  type GraphSetupOptions,
+  type GraphdbSettings,
 } from '@leyyo/graphdb';
 import { Database } from 'arangojs';
 import type { ConfigOptions } from 'arangojs/configuration';
 import { isArangoError, isNetworkError } from 'arangojs/errors';
+import { GraphdbArangoConfig, type GraphdbArangoOptions } from './config/arango.config.ts';
 
-/** Options an ArangoDB setup collects, by setup method. */
-export interface ArangoSetupOptions extends GraphSetupOptions {
-  readonly arango?: ConfigOptions;
-}
-
-/** The setup of `ArangoDatabase`: `.graph(...)`, `.arango(...)`, `.attach()`. */
-export class ArangoSetup extends GraphSetup<ArangoDatabase, GraphOptions, ArangoSetupOptions> {
-  /**
-   * The config of arangojs (`loadBalancingStrategy`, `agentOptions`, `precaptureStackTraces`,
-   * ...). Where `.graph(...)` sets the same thing, `.graph(...)` wins and a warning is logged at
-   * attach.
-   */
-  arango(config: ConfigOptions): this {
-    return this.set('arango', config);
-  }
-}
+/**
+ * The setup of `GraphdbArango`: `.configure(...)`, `.native(...)` with the config of arangojs
+ * (`loadBalancingStrategy`, `agentOptions`, ...; where the options set the same thing, they win),
+ * `.attach()`.
+ */
+export class GraphdbArangoSetup extends GraphdbSetup<
+  GraphdbArango,
+  GraphdbArangoOptions,
+  GraphdbArangoOptions,
+  ConfigOptions
+> {}
 
 /** Error numbers of ArangoDB (`errorNum`). */
 const ERROR_NUMS: Readonly<Record<number, GraphErrorClass>> = {
@@ -56,32 +52,41 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   504: GraphUnavailableError,
 };
 
+/** The timeout option of a query, when the options give one. */
+const queryTimeoutOf = (ms: number | undefined): { timeout?: number } =>
+  ms === undefined ? {} : { timeout: ms };
+
 /**
  * An ArangoDB database through arangojs:
- * `ArangoDatabase.create('social').graph({ url, database: 'social', user, password }).attach()`.
+ * `GraphdbArango.create().configure(GRAPHDB_ARANGO_CONFIG).attach()` reads `GRAPHDB_ARANGO_*`,
+ * `.configure({ url, database: 'social', user, password })` takes the options.
  * Queries are AQL with `@name` parameters (`@@name` for a collection); the rows are the items of
  * the cursor. arangojs opens no connection of its own, so `connectTimeoutMs` is not used.
  */
-export class ArangoDatabase extends GraphDatabase<Database> {
+export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
   protected readonly pingQuery: string = 'RETURN 1';
-  private readonly _config: ConfigOptions;
-  private readonly _queryTimeoutMs: number | undefined;
+  private readonly _library: ConfigOptions;
 
   /** The setup of an ArangoDB database. */
-  static create(name?: string): ArangoSetup {
-    return new ArangoSetup(name, (o, n) => new ArangoDatabase(n, o));
+  static create(name?: string): GraphdbArangoSetup {
+    return new GraphdbArangoSetup(
+      name,
+      (settings, n, library) => new GraphdbArango(n, settings, library),
+      GraphdbArangoConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<ArangoSetupOptions>) {
-    super('arango', name);
-    // attach() checks that .graph(...) was called.
-    const graph = options.graph ?? { url: '' };
-    this._queryTimeoutMs = graph.queryTimeoutMs;
-    this._config = this._configOf(graph, options.arango ?? {});
+  protected constructor(
+    name: string,
+    settings: GraphdbSettings<GraphdbArangoOptions, GraphdbArangoOptions>,
+    library: ConfigOptions | undefined,
+  ) {
+    super('arango', name, settings, library);
+    this._library = library ?? {};
   }
 
   protected async open(): Promise<Database> {
-    const db = new Database(this._config);
+    const db = new Database(this._configOf(this.resolved(), this._library));
     try {
       await db.version();
     } catch (e) {
@@ -100,7 +105,7 @@ export class ArangoDatabase extends GraphDatabase<Database> {
     const cursor = await native.query<R>(
       query,
       { ...params },
-      this._queryTimeoutMs === undefined ? {} : { timeout: this._queryTimeoutMs },
+      queryTimeoutOf(this.resolved().queryTimeoutMs),
     );
     return cursor.all();
   }
@@ -121,7 +126,7 @@ export class ArangoDatabase extends GraphDatabase<Database> {
   }
 
   /** The arangojs config: `.arango(...)` with the options of `.graph(...)` over it. */
-  private _configOf(graph: GraphOptions, own: ConfigOptions): ConfigOptions {
+  private _configOf(graph: GraphdbServerOptions, own: ConfigOptions): ConfigOptions {
     const leyyo: ConfigOptions = {
       url: graph.url,
       ...(graph.database === undefined ? {} : { databaseName: graph.database }),
@@ -134,7 +139,7 @@ export class ArangoDatabase extends GraphDatabase<Database> {
       (k) => own[k as keyof ConfigOptions] !== undefined,
     );
     if (overridden.length > 0) {
-      logger.named(this).warn('Options of .arango(...) are overridden by .graph(...)', {
+      logger.named(this).warn('Options of .native(...) are overridden by the options', {
         database: this.name,
         options: overridden,
       });

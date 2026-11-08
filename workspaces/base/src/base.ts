@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
 import {
   GraphConflictError,
   GraphConstraintError,
@@ -20,25 +20,54 @@ export interface GraphResult<R = Record<string, unknown>> {
   readonly rows: R[];
 }
 
+/** The name of a graph connection created without one. */
+export const GRAPHDB_DEFAULT_NAME = 'main';
+
+/**
+ * Where a connection takes its settings from, given by its setup: the options themselves, or the
+ * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
+ */
+export type GraphdbSettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a connection (`nam.1.6`).
+ * @internal
+ */
+export interface GraphdbBaseLeyyo<O> {
+  /** The options of the connection, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
+}
+
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /**
  * A named connection to a graph database. Drivers extend it; the lifecycle opens it at bootstrap
  * and closes it at shutdown.
  */
-export abstract class GraphDatabase<N = unknown> {
+export abstract class GraphdbBase<N = unknown, O extends object = object, C extends object = O> {
   /** The name of the connection, unique among the graph connections of the process. */
   readonly name: string;
   /** The driver, e.g. `neo4j`. */
   readonly tech: string;
+  private readonly _graphdbSettings: GraphdbSettings<O, C>;
+  private readonly _graphdbLibrary: unknown;
+  private _graphdbResolved: O | undefined;
+  private _graphdbLeyyo: GraphdbBaseLeyyo<O> | undefined;
   private _native: N | undefined;
 
   /**
-   * Takes the driver and the name.
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
    * @throws {DeveloperError} `leyyo.graphdb.invalid-name`.
    */
-  protected constructor(tech: string, name: string | undefined) {
-    const given = name ?? 'default';
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: GraphdbSettings<O, C>,
+    library?: unknown,
+  ) {
+    const given = name ?? GRAPHDB_DEFAULT_NAME;
     if (!NAME.test(given)) {
       throw new DeveloperError(
         'leyyo.graphdb.invalid-name',
@@ -48,16 +77,48 @@ export abstract class GraphDatabase<N = unknown> {
     }
     this.tech = tech;
     this.name = given;
+    this._graphdbSettings = settings;
+    this._graphdbLibrary = library;
+  }
+
+  /**
+   * The view of the connection for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): GraphdbBaseLeyyo<O> {
+    this._graphdbLeyyo ??= { options: () => this.resolved(), library: this._graphdbLibrary };
+    return this._graphdbLeyyo;
+  }
+
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they open.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.graphdb.wrong-config`.
+   */
+  protected resolved(): O {
+    if (this._graphdbResolved === undefined) {
+      const read = sourceSettings.read(this._graphdbSettings, { area: 'graphdb', name: this.name });
+      this._graphdbResolved = 'options' in read ? read.options : this.toOptions(read.config);
+    }
+    return this._graphdbResolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
   }
 
   /**
    * The client of the driver's library, for what Leyyo does not offer.
-   * @throws {DeveloperError} `leyyo.graphdb.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.graphdb.not-open` before `connect`.
    */
   get native(): N {
     if (this._native === undefined) {
       throw new DeveloperError(
-        'leyyo.graphdb.not-connected',
+        'leyyo.graphdb.not-open',
         'The native client exists once the connection is open',
         { database: this.name },
       );
@@ -71,13 +132,16 @@ export abstract class GraphDatabase<N = unknown> {
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap. Does nothing when it is open.
+   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
+   * nothing when it is open.
    * @throws {GraphUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
+    // A missing or wrong config is the config's error, never one of the database.
+    this.resolved();
     await this._measureOperation('connect', async () => {
       try {
         this._native = await this.open();

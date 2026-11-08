@@ -1,8 +1,8 @@
 # Later phases
 
 - **Neptune on a real cluster** (postponed by the user, 2026-11-07): `@leyyo/graphdb-neptune` is
-  tested only against a fake server; run `graphSuite` with `NEPTUNE_URL` (and `NEPTUNE_REGION`
-  for IAM) once a cluster is at hand.
+  tested only against a fake server; run `graphSuite` with `GRAPHDB_NEPTUNE_URL` (and
+  `GRAPHDB_NEPTUNE_REGION` for IAM) once a cluster is at hand.
 - **Transactions**: `database.transaction(async (tx) => ...)` with `tx.execute`, committed or
   rolled back as a whole. Until then through `native` (Neo4j sessions, ArangoDB stream
   transactions, Dgraph `newTxn()`, ArcadeDB `/begin`, Gremlin sessions).

@@ -2,8 +2,9 @@
 // drivers (the suite needs Vitest).
 export {
   MemoryGraph,
-  MemoryGraphDatabase,
-  MemoryGraphSetup,
+  GraphdbMemory,
+  GraphdbMemorySetup,
+  type GraphdbMemoryOptions,
   type MemoryDeepTraversal,
   type MemoryEdge,
   type MemoryEdgeFilter,
@@ -19,3 +20,4 @@ export {
   type GraphSuiteRow,
   type GraphSuiteTarget,
 } from './suite.ts';
+export { graphServerOf } from './server.ts';

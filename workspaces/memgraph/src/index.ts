@@ -1,3 +1,8 @@
 import './guard.ts';
 
-export { MemgraphDatabase } from './memgraph.ts';
+export {
+  GRAPHDB_MEMGRAPH_CONFIG,
+  GraphdbMemgraphConfig,
+  type GraphdbMemgraphOptions,
+} from './config/memgraph.config.ts';
+export { GraphdbMemgraph } from './memgraph.ts';

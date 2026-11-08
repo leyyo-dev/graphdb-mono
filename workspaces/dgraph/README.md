@@ -42,11 +42,12 @@ The Dgraph driver of `@leyyo/graphdb`, on `dgraph-js` (gRPC). Applications impor
 here and never install it themselves.
 
 ```ts
-import { DgraphDatabase, dgraph } from '@leyyo/graphdb-dgraph';
+import { GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph, dgraph } from '@leyyo/graphdb-dgraph';
 
-const kg = DgraphDatabase.create('kg')
-  .graph({ url: 'dgraph://db:9080', user, password }) // user and password log in with ACLs
-  .dgraph({ sslmode: 'verify-ca' }) // the options of dgraph-js's connection string
+GraphdbDgraph.create().configure(GRAPHDB_DGRAPH_CONFIG).attach(); // GRAPHDB_DGRAPH_*
+const kg = GraphdbDgraph.create('kg')
+  // user and password log in with ACLs; sslmode, apiKey and bearerToken go to the connection string
+  .configure({ url: 'dgraph://db:9080', user, password, sslmode: 'verify-ca' })
   .attach();
 
 const { rows } = await kg.execute('query q($name: string) { q(func: eq(name, $name)) { uid } }', {
@@ -62,3 +63,39 @@ upserts and schema changes go through `native`, dgraph-js's `DgraphClient`
 errors into the error classes of `@leyyo/graphdb`, a `@unique` violation into
 `GraphConstraintError`. The connections are gRPC's own, so `pool` and `connectTimeoutMs` are not
 used.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                   | Type                                            | Default    | Secret | Aliases |
+| ------------------------------------- | ----------------------------------------------- | ---------- | ------ | ------- |
+| `GRAPHDB_DGRAPH_URL`                  | text                                            | (required) |        |         |
+| `GRAPHDB_DGRAPH_DATABASE`             | text \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_USER`                 | text \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_PASSWORD`             | text \| undefined                               | (optional) | secret |         |
+| `GRAPHDB_DGRAPH_POOL_MAX`             | integer \| undefined                            | (optional) |        |         |
+| `GRAPHDB_DGRAPH_POOL_IDLE_TIMEOUT_MS` | integer \| undefined                            | (optional) |        |         |
+| `GRAPHDB_DGRAPH_CONNECT_TIMEOUT_MS`   | integer \| undefined                            | (optional) |        |         |
+| `GRAPHDB_DGRAPH_QUERY_TIMEOUT_MS`     | integer \| undefined                            | (optional) |        |         |
+| `GRAPHDB_DGRAPH_SSLMODE`              | leyyo.graphdb.dgraph.DgraphSslMode \| undefined | (optional) |        |         |
+| `GRAPHDB_DGRAPH_API_KEY`              | text \| undefined                               | (optional) | secret |         |
+| `GRAPHDB_DGRAPH_BEARER_TOKEN`         | text \| undefined                               | (optional) | secret |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+| Type            | List                 | Values                            |
+| --------------- | -------------------- | --------------------------------- |
+| `DgraphSslMode` | `DgraphSslModeItems` | `disable`, `require`, `verify-ca` |
+
+<!-- lists:end -->

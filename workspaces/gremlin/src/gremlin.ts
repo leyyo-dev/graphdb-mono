@@ -3,15 +3,15 @@ import {
   GraphAuthenticationError,
   GraphConflictError,
   GraphConstraintError,
-  GraphDatabase,
+  GraphdbBase,
   GraphQueryError,
-  GraphSetup,
+  GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
-  type GraphOptions,
   type GraphParams,
-  type GraphSetupOptions,
+  type GraphdbSettings,
 } from '@leyyo/graphdb';
+import { GraphdbGremlinConfig, type GraphdbGremlinOptions } from './config/gremlin.config.ts';
 import gremlin from 'gremlin';
 
 /** The client of gremlin. */
@@ -33,21 +33,17 @@ export interface GremlinClientOptions {
   readonly [key: string]: unknown;
 }
 
-/** Options a Gremlin setup collects, by setup method. */
-export interface GremlinSetupOptions extends GraphSetupOptions {
-  readonly gremlin?: GremlinClientOptions;
-}
-
-/** The setup of `GremlinDatabase`: `.graph(...)`, `.gremlin(...)`, `.attach()`. */
-export class GremlinSetup extends GraphSetup<GremlinDatabase, GraphOptions, GremlinSetupOptions> {
-  /**
-   * The options of gremlin's `Client` (`traversalSource`, `mimeType`, `headers`, ...). Where
-   * `.graph(...)` sets the same thing, `.graph(...)` wins and a warning is logged at attach.
-   */
-  gremlin(options: GremlinClientOptions): this {
-    return this.set('gremlin', options);
-  }
-}
+/**
+ * The setup of `GraphdbGremlin`: `.configure(...)`, `.native(...)` with the options of gremlin's
+ * `Client` (`mimeType`, `headers`, an `authenticator`, ...; where the options set the same thing,
+ * they win), `.attach()`.
+ */
+export class GraphdbGremlinSetup extends GraphdbSetup<
+  GraphdbGremlin,
+  GraphdbGremlinOptions,
+  GraphdbGremlinOptions,
+  GremlinClientOptions
+> {}
 
 /** Status codes of a Gremlin Server answer. */
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
@@ -84,33 +80,37 @@ const NETWORK_CODES = new Set([
 
 /**
  * A database behind a Gremlin Server (JanusGraph, TinkerGraph, Cosmos DB, Neptune) through
- * gremlin: `GremlinDatabase.create('kg').graph({ url: 'ws://db:8182/gremlin' }).attach()`.
+ * gremlin: `GraphdbGremlin.create().configure(GRAPHDB_GREMLIN_CONFIG).attach()` reads
+ * `GRAPHDB_GREMLIN_*`, `.configure({ url: 'ws://db:8182/gremlin' })` takes the options.
  * `execute` submits a Gremlin script with its parameters as bindings; the rows are the items of
  * the result set, as gremlin gives them (a `Map` for `valueMap()` and `project()`). The client
  * has one WebSocket connection, so `pool` and `connectTimeoutMs` are not used.
  */
-export class GremlinDatabase extends GraphDatabase<GremlinClient> {
+export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOptions> {
   protected readonly pingQuery: string = 'g.inject(1)';
-  private readonly _url: string;
-  private readonly _options: GremlinClientOptions;
-  private readonly _queryTimeoutMs: number | undefined;
+  private readonly _library: GremlinClientOptions;
 
   /** The setup of a Gremlin database. */
-  static create(name?: string): GremlinSetup {
-    return new GremlinSetup(name, (o, n) => new GremlinDatabase(n, o));
+  static create(name?: string): GraphdbGremlinSetup {
+    return new GraphdbGremlinSetup(
+      name,
+      (settings, n, library) => new GraphdbGremlin(n, settings, library),
+      GraphdbGremlinConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<GremlinSetupOptions>) {
-    super('gremlin', name);
-    // attach() checks that .graph(...) was called.
-    const graph = options.graph ?? { url: '' };
-    this._url = graph.url;
-    this._queryTimeoutMs = graph.queryTimeoutMs;
-    this._options = this._optionsOf(graph, options.gremlin ?? {});
+  protected constructor(
+    name: string,
+    settings: GraphdbSettings<GraphdbGremlinOptions, GraphdbGremlinOptions>,
+    library: GremlinClientOptions | undefined,
+  ) {
+    super('gremlin', name, settings, library);
+    this._library = library ?? {};
   }
 
   protected async open(): Promise<GremlinClient> {
-    const client = new gremlin.driver.Client(this._url, this._options);
+    const options = this.resolved();
+    const client = new gremlin.driver.Client(options.url, this._optionsOf(options, this._library));
     try {
       await client.open();
       await client.submit(this.pingQuery);
@@ -126,10 +126,11 @@ export class GremlinDatabase extends GraphDatabase<GremlinClient> {
   }
 
   protected async run<R>(native: GremlinClient, query: string, params?: GraphParams): Promise<R[]> {
+    const { queryTimeoutMs } = this.resolved();
     const options =
-      this._queryTimeoutMs === undefined
+      queryTimeoutMs === undefined
         ? undefined
-        : ({ evaluationTimeout: this._queryTimeoutMs } as gremlin.driver.RequestOptions);
+        : ({ evaluationTimeout: queryTimeoutMs } as gremlin.driver.RequestOptions);
     const result = (await native.submit(query, { ...params }, options)) as gremlin.driver.ResultSet;
     return result.toArray() as R[];
   }
@@ -153,7 +154,10 @@ export class GremlinDatabase extends GraphDatabase<GremlinClient> {
   }
 
   /** The client options: `.gremlin(...)` with the options of `.graph(...)` over it. */
-  private _optionsOf(graph: GraphOptions, own: GremlinClientOptions): GremlinClientOptions {
+  private _optionsOf(
+    graph: GraphdbGremlinOptions,
+    own: GremlinClientOptions,
+  ): GremlinClientOptions {
     const leyyo: GremlinClientOptions =
       graph.user === undefined
         ? {}
@@ -164,15 +168,22 @@ export class GremlinDatabase extends GraphDatabase<GremlinClient> {
             ),
           };
     if (leyyo.authenticator !== undefined && own.authenticator !== undefined) {
-      logger.named(this).warn('The authenticator of .gremlin(...) is overridden by .graph(...)', {
-        database: this.name,
-      });
+      logger
+        .named(this)
+        .warn('The authenticator of .native(...) is overridden by the user of the options', {
+          database: this.name,
+        });
     }
     if (graph.pool !== undefined || graph.connectTimeoutMs !== undefined) {
-      logger.named(this).warn('Gremlin does not use pool and connectTimeoutMs of .graph(...)', {
+      logger.named(this).warn('Gremlin does not use pool and connectTimeoutMs of the options', {
         database: this.name,
       });
     }
-    return { traversalSource: 'g', ...own, ...leyyo };
+    return {
+      traversalSource: graph.traversalSource ?? 'g',
+      ...own,
+      ...(graph.traversalSource === undefined ? {} : { traversalSource: graph.traversalSource }),
+      ...leyyo,
+    };
   }
 }

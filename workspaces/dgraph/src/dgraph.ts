@@ -3,40 +3,20 @@ import {
   GraphAuthenticationError,
   GraphConflictError,
   GraphConstraintError,
-  GraphDatabase,
+  GraphdbBase,
   GraphQueryError,
-  GraphSetup,
+  GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
-  type GraphOptions,
   type GraphParams,
-  type GraphSetupOptions,
+  type GraphdbSettings,
 } from '@leyyo/graphdb';
 import dgraph from 'dgraph-js';
 import type { DgraphClient } from 'dgraph-js';
+import { GraphdbDgraphConfig, type GraphdbDgraphOptions } from './config/dgraph.config.ts';
 
-/** The connection options of dgraph-js, the query parameters of its connection string. */
-export interface DgraphConnectOptions {
-  /** `disable` (the default), `require` (TLS, any certificate) or `verify-ca`. */
-  readonly sslmode?: 'disable' | 'require' | 'verify-ca';
-  /** An API key of Dgraph Cloud. */
-  readonly apikey?: string;
-  /** A bearer token. */
-  readonly bearertoken?: string;
-}
-
-/** Options a Dgraph setup collects, by setup method. */
-export interface DgraphSetupOptions extends GraphSetupOptions {
-  readonly dgraph?: DgraphConnectOptions;
-}
-
-/** The setup of `DgraphDatabase`: `.graph(...)`, `.dgraph(...)`, `.attach()`. */
-export class DgraphSetup extends GraphSetup<DgraphDatabase, GraphOptions, DgraphSetupOptions> {
-  /** The connection options of dgraph-js: TLS, an API key or a bearer token. */
-  dgraph(options: DgraphConnectOptions): this {
-    return this.set('dgraph', options);
-  }
-}
+/** The setup of `GraphdbDgraph`: `.configure(...)` and `.attach()`; it takes no `.native(...)`. */
+export class GraphdbDgraphSetup extends GraphdbSetup<GraphdbDgraph, GraphdbDgraphOptions> {}
 
 /** gRPC status codes. */
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
@@ -59,31 +39,32 @@ const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
 
 /**
  * A Dgraph database through dgraph-js, on gRPC:
- * `DgraphDatabase.create('kg').graph({ url: 'dgraph://db:9080' }).attach()`. `execute` runs a
+ * `GraphdbDgraph.create().configure(GRAPHDB_DGRAPH_CONFIG).attach()` reads `GRAPHDB_DGRAPH_*`,
+ * `.configure({ url: 'dgraph://db:9080' })` takes the options. `execute` runs a
  * read-only DQL query with `$name` parameters, declared in the query and sent as strings; its one
  * row is the JSON of the answer. Mutations, upserts and schema changes go through `native`.
  * The pool and the connect timeout are gRPC's own, so `pool` and `connectTimeoutMs` are not used.
  */
-export class DgraphDatabase extends GraphDatabase<DgraphClient> {
+export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOptions> {
   protected readonly pingQuery: string = '{ q(func: uid(0x1)) { uid } }';
-  private readonly _url: string;
-  private readonly _queryTimeoutMs: number | undefined;
-
   /** The setup of a Dgraph database. */
-  static create(name?: string): DgraphSetup {
-    return new DgraphSetup(name, (o, n) => new DgraphDatabase(n, o));
+  static create(name?: string): GraphdbDgraphSetup {
+    return new GraphdbDgraphSetup(
+      name,
+      (settings, n) => new GraphdbDgraph(n, settings),
+      GraphdbDgraphConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<DgraphSetupOptions>) {
-    super('dgraph', name);
-    // attach() checks that .graph(...) was called.
-    const graph = options.graph ?? { url: '' };
-    this._queryTimeoutMs = graph.queryTimeoutMs;
-    this._url = this._urlOf(graph, options.dgraph ?? {});
+  protected constructor(
+    name: string,
+    settings: GraphdbSettings<GraphdbDgraphOptions, GraphdbDgraphOptions>,
+  ) {
+    super('dgraph', name, settings);
   }
 
   protected async open(): Promise<DgraphClient> {
-    const client = await dgraph.open(this._url);
+    const client = await dgraph.open(this._urlOf(this.resolved()));
     try {
       await client.anyClient().checkVersion(new dgraph.Check());
     } catch (e) {
@@ -102,10 +83,9 @@ export class DgraphDatabase extends GraphDatabase<DgraphClient> {
     const vars = Object.fromEntries(
       Object.entries(params ?? {}).map(([k, v]) => [k.startsWith('$') ? k : `$${k}`, String(v)]),
     );
+    const { queryTimeoutMs } = this.resolved();
     const options =
-      this._queryTimeoutMs === undefined
-        ? undefined
-        : { deadline: Date.now() + this._queryTimeoutMs };
+      queryTimeoutMs === undefined ? undefined : { deadline: Date.now() + queryTimeoutMs };
     const response = await native
       .newTxn({ readOnly: true })
       .queryWithVars(query, vars, undefined, options);
@@ -131,7 +111,7 @@ export class DgraphDatabase extends GraphDatabase<DgraphClient> {
   }
 
   /** The connection string of dgraph-js: the URL with the credentials and `.dgraph(...)`. */
-  private _urlOf(graph: GraphOptions, own: DgraphConnectOptions): string {
+  private _urlOf(graph: GraphdbDgraphOptions): string {
     let parsed: URL;
     try {
       parsed = new URL(graph.url);
@@ -142,13 +122,18 @@ export class DgraphDatabase extends GraphDatabase<DgraphClient> {
       parsed.username = encodeURIComponent(graph.user);
       parsed.password = encodeURIComponent(graph.password ?? '');
     }
-    for (const [key, value] of Object.entries(own)) {
+    // The query parameters of dgraph-js's connection string.
+    for (const [key, value] of [
+      ['sslmode', graph.sslmode],
+      ['apikey', graph.apiKey],
+      ['bearertoken', graph.bearerToken],
+    ] as const) {
       if (value !== undefined) {
-        parsed.searchParams.set(key, String(value));
+        parsed.searchParams.set(key, value);
       }
     }
     if (graph.pool !== undefined || graph.connectTimeoutMs !== undefined) {
-      logger.named(this).warn('Dgraph does not use pool and connectTimeoutMs of .graph(...)', {
+      logger.named(this).warn('Dgraph does not use pool and connectTimeoutMs of the options', {
         database: this.name,
       });
     }

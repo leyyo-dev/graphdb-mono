@@ -2,9 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { DeveloperError } from '@leyyo/core';
 import {
   GraphConstraintError,
-  GraphDatabase,
+  GraphdbBase,
   GraphQueryError,
-  GraphSetup,
+  GraphdbSetup,
+  type GraphdbSettings,
   GraphUnavailableError,
   type GraphErrorClass,
 } from '@leyyo/graphdb';
@@ -88,7 +89,7 @@ interface StoredEdge {
 }
 
 /**
- * The graph of `MemoryGraphDatabase`, its `native`: nodes with labels and properties, edges with a
+ * The graph of `GraphdbMemory`, its `native`: nodes with labels and properties, edges with a
  * type and properties, unique constraints of a label and a property, finding by label and
  * properties, neighbors, traversals and shortest paths. It runs no query language. Every node and
  * edge it gives is a copy. Errors are the classes of `@leyyo/graphdb`.
@@ -426,28 +427,32 @@ export class MemoryGraph {
   }
 }
 
-/** The setup of `MemoryGraphDatabase`: `.attach()` alone; `.graph(...)` is not needed. */
-export class MemoryGraphSetup extends GraphSetup<MemoryGraphDatabase> {
-  protected override readonly isGraphRequired: boolean = false;
-}
+/** The options of a memory graph: none. */
+export type GraphdbMemoryOptions = Readonly<Record<string, never>>;
+
+/** The setup of `GraphdbMemory`: `.configure({})` and `.attach()`. */
+export class GraphdbMemorySetup extends GraphdbSetup<GraphdbMemory, GraphdbMemoryOptions> {}
 
 /**
  * A graph database in memory, for tests of code that uses a graph database:
- * `MemoryGraphDatabase.create('social').attach()`. It runs no query language: `execute` refuses
+ * `GraphdbMemory.create('social').configure({}).attach()`. It has no config. It runs no query language: `execute` refuses
  * every query, and code works on `native`, a `MemoryGraph`. The graph lives as long as the
  * connection object; closing and opening keeps it.
  */
-export class MemoryGraphDatabase extends GraphDatabase<MemoryGraph> {
+export class GraphdbMemory extends GraphdbBase<MemoryGraph, GraphdbMemoryOptions> {
   protected readonly pingQuery: string = '';
   private readonly _graph: MemoryGraph;
 
   /** The setup of a memory graph. */
-  static create(name?: string): MemoryGraphSetup {
-    return new MemoryGraphSetup(name, (_o, n) => new MemoryGraphDatabase(n));
+  static create(name?: string): GraphdbMemorySetup {
+    return new GraphdbMemorySetup(name, (settings, n) => new GraphdbMemory(n, settings), undefined);
   }
 
-  protected constructor(name: string | undefined) {
-    super('memory', name);
+  protected constructor(
+    name: string,
+    settings: GraphdbSettings<GraphdbMemoryOptions, GraphdbMemoryOptions>,
+  ) {
+    super('memory', name, settings);
     this._graph = new MemoryGraph(this.name);
   }
 

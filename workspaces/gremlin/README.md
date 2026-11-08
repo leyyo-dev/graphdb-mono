@@ -43,11 +43,12 @@ The Gremlin driver of `@leyyo/graphdb`, on `gremlin`: any database behind a Grem
 install it themselves.
 
 ```ts
-import { GremlinDatabase } from '@leyyo/graphdb-gremlin';
+import { GRAPHDB_GREMLIN_CONFIG, GraphdbGremlin } from '@leyyo/graphdb-gremlin';
 
-const kg = GremlinDatabase.create('kg')
-  .graph({ url: 'wss://db:8182/gremlin', user, password }) // plain-text SASL with a user
-  .gremlin({ traversalSource: 'g', mimeType: 'application/vnd.graphbinary-v1.0' })
+GraphdbGremlin.create().configure(GRAPHDB_GREMLIN_CONFIG).attach(); // GRAPHDB_GREMLIN_*
+const kg = GraphdbGremlin.create('kg')
+  .configure({ url: 'wss://db:8182/gremlin', user, password, traversalSource: 'g' }) // SASL with a user
+  .native({ mimeType: 'application/vnd.graphbinary-v1.0' }) // gremlin's Client options
   .attach();
 
 await kg.execute("g.V().has('person', 'id', id).values('name')", { id: 7 });
@@ -59,3 +60,35 @@ result set as gremlin gives them (a `Map` for `valueMap()` and `project()`). `na
 `kg.mapError(e)` turns their errors into the error classes of `@leyyo/graphdb`. The client has one
 WebSocket connection, so `pool` and `connectTimeoutMs` are not used. Neptune's IAM signing of the
 WebSocket handshake is not there yet (`docs/todo.md`).
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                    | Type                 | Default    | Secret | Aliases |
+| -------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `GRAPHDB_GREMLIN_URL`                  | text                 | (required) |        |         |
+| `GRAPHDB_GREMLIN_DATABASE`             | text \| undefined    | (optional) |        |         |
+| `GRAPHDB_GREMLIN_USER`                 | text \| undefined    | (optional) |        |         |
+| `GRAPHDB_GREMLIN_PASSWORD`             | text \| undefined    | (optional) | secret |         |
+| `GRAPHDB_GREMLIN_POOL_MAX`             | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_GREMLIN_POOL_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_GREMLIN_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_GREMLIN_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_GREMLIN_TRAVERSAL_SOURCE`     | text \| undefined    | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

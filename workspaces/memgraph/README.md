@@ -43,14 +43,46 @@ on `@leyyo/graphdb-neo4j` and its `neo4j-driver` (a peer dependency): one copy o
 the process.
 
 ```ts
-import { MemgraphDatabase } from '@leyyo/graphdb-memgraph';
+import { GRAPHDB_MEMGRAPH_CONFIG, GraphdbMemgraph } from '@leyyo/graphdb-memgraph';
 
-const main = MemgraphDatabase.create().graph({ url: 'bolt://db:7687' }).attach();
+const main = GraphdbMemgraph.create().configure(GRAPHDB_MEMGRAPH_CONFIG).attach(); // GRAPHDB_MEMGRAPH_*
 
 await main.execute('CREATE CONSTRAINT ON (p:Person) ASSERT p.id IS UNIQUE');
 await main.execute('CREATE (:Person {id: $id, name: $name})', { id: 7, name: 'Ada' });
 ```
 
-`MemgraphDatabase` is a `Neo4jDatabase` of its own `tech`: the same options, `.neo4j(...)` for the
-driver config, auto-commit queries (Memgraph allows schema changes only there) and Memgraph's
+`GraphdbMemgraph` is a `GraphdbNeo4j` of its own `tech`: the same options, `.native(...)` for the
+driver config, a config of its own (`GRAPHDB_MEMGRAPH_*`, never falling back to `GRAPHDB_NEO4J_*`:
+Memgraph only speaks Neo4j's protocol, `dsr.5.7`), auto-commit queries (Memgraph allows schema changes only there) and Memgraph's
 errors, which it tells apart by their messages.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                     | Type                 | Default    | Secret | Aliases |
+| --------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `GRAPHDB_MEMGRAPH_URL`                  | text                 | (required) |        |         |
+| `GRAPHDB_MEMGRAPH_DATABASE`             | text \| undefined    | (optional) |        |         |
+| `GRAPHDB_MEMGRAPH_USER`                 | text \| undefined    | (optional) |        |         |
+| `GRAPHDB_MEMGRAPH_PASSWORD`             | text \| undefined    | (optional) | secret |         |
+| `GRAPHDB_MEMGRAPH_POOL_MAX`             | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_MEMGRAPH_POOL_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_MEMGRAPH_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_MEMGRAPH_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

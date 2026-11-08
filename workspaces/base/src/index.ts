@@ -1,7 +1,16 @@
 import './guard.ts';
 import './literals.ts';
 
-export { GraphDatabase, type GraphParams, type GraphResult } from './database.ts';
+export {
+  GRAPHDB_DEFAULT_NAME,
+  GraphdbBase,
+  type GraphdbBaseLeyyo,
+  type GraphdbSettings,
+  type GraphParams,
+  type GraphResult,
+} from './base.ts';
+export { GraphdbPoolConfig, GraphdbServerConfig } from './config/server-config.dto.ts';
+export type { GraphdbPoolOptions, GraphdbServerOptions } from './server.ts';
 export {
   GraphAuthenticationError,
   GraphConflictError,
@@ -20,11 +29,5 @@ export {
   type MetricFactory,
   type OperationResult,
 } from './metrics.ts';
-export { graphs, type GraphDatabaseClass, type GraphPool } from './pool.ts';
-export {
-  GraphSetup,
-  type GraphFactory,
-  type GraphOptions,
-  type GraphPoolOptions,
-  type GraphSetupOptions,
-} from './setup.ts';
+export { graphs, type GraphdbBaseClass, type GraphPool } from './pool.ts';
+export { GraphdbSetup, type GraphdbFactory, type GraphdbSetupLeyyo } from './setup.ts';

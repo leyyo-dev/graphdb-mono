@@ -1,4 +1,9 @@
 {
+  "leyyo.graphdb.MemoryDirection": {
+    "out": "Outgoing",
+    "in": "Incoming",
+    "both": "Both directions"
+  },
   "leyyo.graphdb.error": {
     "GraphUnavailableError": "Graph database {{database}} is unavailable ({{op}})",
     "GraphAuthenticationError": "Graph database {{database}} refused the credentials ({{op}})",

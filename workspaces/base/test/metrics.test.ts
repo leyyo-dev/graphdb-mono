@@ -16,7 +16,7 @@ describe('[7.1] metrics', () => {
     const service = new MetricsService();
     graphdbMetrics.attach(service);
     graphdbMetrics.attach(service);
-    const db = FakeDatabase.create('main').graph({ url: 'fake://' }).attach();
+    const db = FakeDatabase.create('main').configure({ url: 'fake://' }).attach();
     await db.connect();
     await db.execute('MATCH (p:Person {id: $id}) RETURN p', { id: 'node-42' });
     db.native.next = new FakeLibraryError('constraint', 'exists', 'person_id');
@@ -49,7 +49,7 @@ describe('[7.1] metrics', () => {
   });
 
   it('[7.1.2] nothing is measured before the metrics are attached', async () => {
-    const db = FakeDatabase.create('quiet').graph({ url: 'fake://' }).attach();
+    const db = FakeDatabase.create('quiet').configure({ url: 'fake://' }).attach();
     await db.connect();
     await db.ping();
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });

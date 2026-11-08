@@ -7,28 +7,14 @@ import {
   GraphQueryError,
   GraphUnavailableError,
   graphs,
-  type GraphOptions,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
-import { GremlinDatabase } from '@leyyo/graphdb-gremlin';
+import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { GraphdbGremlin } from '@leyyo/graphdb-gremlin';
 
-// Runs against a real Gremlin Server with TinkerGraph when GREMLIN_URL is set
-// (ws://host:port/gremlin, with user:password@ when the server authenticates); skipped otherwise.
-const url = process.env['GREMLIN_URL'];
-
-/** The options of `.graph(...)` from a connection URL. */
-function optionsOf(value: string): GraphOptions {
-  const parsed = new URL(value);
-  return {
-    url: `${parsed.protocol}//${parsed.host}${parsed.pathname}`,
-    ...(parsed.username === ''
-      ? {}
-      : {
-          user: decodeURIComponent(parsed.username),
-          password: decodeURIComponent(parsed.password),
-        }),
-  };
-}
+// Runs against a real server when GRAPHDB_GREMLIN_URL is set (ws://host:8182/gremlin, with GRAPHDB_GREMLIN_USER,
+// _PASSWORD and _DATABASE as the server needs); skipped otherwise.
+const server = graphServerOf('GRAPHDB_GREMLIN');
+const url = server?.url;
 
 /** A vertex id of the scope: TinkerGraph refuses a second vertex of the same id. */
 const vertexId = (scope: string, id: number): number =>
@@ -37,8 +23,8 @@ const vertexId = (scope: string, id: number): number =>
 describe.skipIf(url === undefined)('[2] Gremlin server', () => {
   graphSuite(2, {
     attach: (name) =>
-      GremlinDatabase.create(name)
-        .graph(optionsOf(url ?? ''))
+      GraphdbGremlin.create(name)
+        .configure(server ?? { url: '' })
         .attach(),
     dialect: {
       cleanup: async (db, scope) => {
@@ -83,7 +69,7 @@ describe('[3.1] error mapping', () => {
     Object.assign(new Error(message), { statusCode });
 
   it('[3.1.1] maps the status codes and the messages of the providers', () => {
-    const db = GremlinDatabase.create().graph({ url: 'ws://localhost:8182/gremlin' }).attach();
+    const db = GraphdbGremlin.create().configure({ url: 'ws://localhost:8182/gremlin' }).attach();
     const cases: [Error, unknown][] = [
       [responseError(597, 'Vertex with id already exists: 1'), GraphConstraintError],
       [
@@ -107,7 +93,7 @@ describe('[3.1] error mapping', () => {
   });
 
   it('[3.1.2] a server that cannot be reached stops connect', async () => {
-    const db = GremlinDatabase.create().graph({ url: 'ws://127.0.0.1:1/gremlin' }).attach();
+    const db = GraphdbGremlin.create().configure({ url: 'ws://127.0.0.1:1/gremlin' }).attach();
     await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
     expect(db.isConnected).toBe(false);
   });

@@ -5,21 +5,21 @@ import {
   GraphHost,
   GraphQueryError,
   graphs,
-  type GraphDatabase,
+  type GraphdbBase,
 } from '@leyyo/graphdb';
 import {
   graphSuite,
-  MemoryGraphDatabase,
+  GraphdbMemory,
   type MemoryDirection,
   type MemoryGraph,
   type MemoryNode,
 } from '@leyyo/graphdb/testing';
 
 /** The graph of a connection. */
-const graphOf = (db: GraphDatabase): MemoryGraph => (db as MemoryGraphDatabase).native;
+const graphOf = (db: GraphdbBase): MemoryGraph => (db as GraphdbMemory).native;
 
 graphSuite(6, {
-  attach: (name) => MemoryGraphDatabase.create(name).attach(),
+  attach: (name) => GraphdbMemory.create(name).configure({}).attach(),
   dialect: {
     prepare: (db, scope) => {
       graphOf(db).addUnique(scope, 'id');
@@ -56,11 +56,11 @@ const names = (nodes: readonly MemoryNode[] | undefined): unknown[] =>
   (nodes ?? []).map((n) => n.properties['name']);
 
 describe('[6.4] memory graph', () => {
-  let db: MemoryGraphDatabase;
+  let db: GraphdbMemory;
   let graph: MemoryGraph;
 
   beforeEach(async () => {
-    db = MemoryGraphDatabase.create('social').attach();
+    db = GraphdbMemory.create('social').configure({}).attach();
     await new GraphHost().connect();
     graph = db.native;
   });
@@ -84,7 +84,7 @@ describe('[6.4] memory graph', () => {
     return ids;
   }
 
-  it('[6.4.1] attaches without .graph(...), opens with the host and keeps its graph over a close', async () => {
+  it('[6.4.1] attaches without .configure(...), opens with the host and keeps its graph over a close', async () => {
     expect(db.isConnected).toBe(true);
     graph.addNode('Person', { name: 'Ada' });
     await db.close();

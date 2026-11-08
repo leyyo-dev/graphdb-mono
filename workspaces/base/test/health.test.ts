@@ -15,7 +15,7 @@ afterEach(() => {
 describe('[5.1] health checks', () => {
   it('[5.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
-    const main = FakeDatabase.create('main').graph({ url: 'fake://' }).attach();
+    const main = FakeDatabase.create('main').configure({ url: 'fake://' }).attach();
     const host = new GraphHost();
     await host.connect();
     expect((await health.check()).components['graphdb-main']).toMatchObject({

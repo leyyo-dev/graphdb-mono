@@ -1,0 +1,11 @@
+{
+  "leyyo.graphdb.arcade.ArcadeLanguage": {
+    "sql": "SQL",
+    "sqlscript": "SQL script",
+    "cypher": "Cypher",
+    "opencypher": "openCypher",
+    "gremlin": "Gremlin",
+    "graphql": "GraphQL",
+    "mongo": "MongoDB query language"
+  }
+}

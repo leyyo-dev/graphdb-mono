@@ -5,7 +5,8 @@ import {
   GraphUnavailableError,
   type GraphErrorClass,
 } from '@leyyo/graphdb';
-import { Neo4jDatabase, Neo4jSetup } from '@leyyo/graphdb-neo4j';
+import { GraphdbNeo4j, GraphdbNeo4jSetup } from '@leyyo/graphdb-neo4j';
+import { GraphdbMemgraphConfig } from './config/memgraph.config.ts';
 
 /** Messages of Memgraph, which gives most of its errors one code. */
 const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
@@ -16,15 +17,17 @@ const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
 
 /**
  * A Memgraph database through neo4j-driver, on Bolt:
- * `MemgraphDatabase.create('main').graph({ url: 'bolt://db:7687' }).attach()`. Queries are Cypher
- * with `$name` parameters, like Neo4j; `.neo4j(...)` takes the config of neo4j-driver.
+ * `GraphdbMemgraph.create().configure(GRAPHDB_MEMGRAPH_CONFIG).attach()` reads `GRAPHDB_MEMGRAPH_*`,
+ * `.configure({ url: 'bolt://db:7687' })` takes the options. Queries are Cypher
+ * with `$name` parameters, like Neo4j; `.native(...)` takes the config of neo4j-driver.
  */
-export class MemgraphDatabase extends Neo4jDatabase {
+export class GraphdbMemgraph extends GraphdbNeo4j {
   /** The setup of a Memgraph database. */
-  static override create(name?: string): Neo4jSetup<MemgraphDatabase> {
-    return new Neo4jSetup<MemgraphDatabase>(
+  static override create(name?: string): GraphdbNeo4jSetup<GraphdbMemgraph> {
+    return new GraphdbNeo4jSetup<GraphdbMemgraph>(
       name,
-      (o, n) => new MemgraphDatabase(n, o.graph, o.neo4j, 'memgraph'),
+      (settings, n, library) => new GraphdbMemgraph('memgraph', n, settings, library),
+      GraphdbMemgraphConfig,
     );
   }
 

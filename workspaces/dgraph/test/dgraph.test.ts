@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -7,35 +7,22 @@ import {
   GraphQueryError,
   GraphUnavailableError,
   graphs,
-  type GraphDatabase,
-  type GraphOptions,
+  type GraphdbBase,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
-import { dgraph, DgraphDatabase } from '@leyyo/graphdb-dgraph';
+import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { dgraph, GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
+import { config, ConfigLoadError, envSource } from '@leyyo/core';
 
-// Runs against a real server when DGRAPH_URL is set (dgraph://host:port, with user:password@ when
-// the server has ACLs); skipped otherwise.
-const url = process.env['DGRAPH_URL'];
-
-/** The options of `.graph(...)` from a connection URL. */
-function optionsOf(value: string): GraphOptions {
-  const parsed = new URL(value);
-  return {
-    url: `${parsed.protocol}//${parsed.host}`,
-    ...(parsed.username === ''
-      ? {}
-      : {
-          user: decodeURIComponent(parsed.username),
-          password: decodeURIComponent(parsed.password),
-        }),
-  };
-}
+// Runs against a real server when GRAPHDB_DGRAPH_URL is set (dgraph://host:9080, with GRAPHDB_DGRAPH_USER,
+// _PASSWORD and _DATABASE as the server needs); skipped otherwise.
+const server = graphServerOf('GRAPHDB_DGRAPH');
+const url = server?.url;
 
 /** The client of a connection. */
-const clientOf = (db: GraphDatabase) => (db as DgraphDatabase).native;
+const clientOf = (db: GraphdbBase) => (db as GraphdbDgraph).native;
 
 /** Runs a mutation in a transaction of its own, the errors mapped. */
-async function mutate(db: GraphDatabase, query: string, nquads: string): Promise<void> {
+async function mutate(db: GraphdbBase, query: string, nquads: string): Promise<void> {
   const mutation = new dgraph.Mutation();
   mutation.setSetNquads(nquads);
   const request = new dgraph.Request();
@@ -52,8 +39,8 @@ async function mutate(db: GraphDatabase, query: string, nquads: string): Promise
 describe.skipIf(url === undefined)('[2] Dgraph server', () => {
   graphSuite(2, {
     attach: (name) =>
-      DgraphDatabase.create(name)
-        .graph(optionsOf(url ?? ''))
+      GraphdbDgraph.create(name)
+        .configure(server ?? { url: '' })
         .attach(),
     dialect: {
       prepare: async (db, scope) => {
@@ -102,8 +89,8 @@ describe.skipIf(url === undefined)('[2] Dgraph server', () => {
     });
 
     it('[2.4.1] declared parameters are passed as strings', async () => {
-      const db = DgraphDatabase.create('params')
-        .graph(optionsOf(url ?? ''))
+      const db = GraphdbDgraph.create('params')
+        .configure(server ?? { url: '' })
         .attach();
       await db.connect();
       const { rows } = await db.execute<{ q: { uid: string }[] }>(
@@ -127,7 +114,7 @@ describe('[3.1] error mapping', () => {
   const { status } = dgraph.grpc;
 
   it('[3.1.1] maps gRPC statuses and the messages of Dgraph', () => {
-    const db = DgraphDatabase.create().graph({ url: 'dgraph://localhost:9080' }).attach();
+    const db = GraphdbDgraph.create().configure({ url: 'dgraph://localhost:9080' }).attach();
     const cases: [Error, unknown][] = [
       [grpcError(status.UNAVAILABLE), GraphUnavailableError],
       [grpcError(status.DEADLINE_EXCEEDED), GraphUnavailableError],
@@ -148,8 +135,24 @@ describe('[3.1] error mapping', () => {
   });
 
   it('[3.1.2] a server that cannot be reached stops connect', async () => {
-    const db = DgraphDatabase.create().graph({ url: 'dgraph://127.0.0.1:1' }).attach();
+    const db = GraphdbDgraph.create().configure({ url: 'dgraph://127.0.0.1:1' }).attach();
     await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
     expect(db.isConnected).toBe(false);
+  });
+});
+
+describe('[3.2] config', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+  });
+
+  it('[3.2.1] the sslmode of the config is checked against its literal', async () => {
+    vi.stubEnv('GRAPHDB_DGRAPH_URL', 'dgraph://db:9080');
+    vi.stubEnv('GRAPHDB_DGRAPH_SSLMODE', 'sometimes');
+    const db = GraphdbDgraph.create().configure(GRAPHDB_DGRAPH_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
   });
 });

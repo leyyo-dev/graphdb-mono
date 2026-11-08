@@ -27,13 +27,13 @@ Out of scope, for good or for now:
 
 Databases are not providers (`prv.6.1`). The shape is the one of sql-mono:
 
-| sql-mono      | graphdb-mono    | Role                                                        |
-| ------------- | --------------- | ----------------------------------------------------------- |
-| `SqlDatabase` | `GraphDatabase` | abstract base of a connection; drivers extend it            |
-| `SqlSetup`    | `GraphSetup`    | the setup chain, ending with `.attach()`                    |
-| `sqls`        | `graphs`        | the pool of attached connections, by name                   |
-| `SqlHost`     | `GraphHost`     | joins the lifecycle: opens at bootstrap, closes at shutdown |
-| `@InjectSql`  | `@InjectGraph`  | lazy accessor over the pool                                 |
+| sql-mono      | graphdb-mono   | Role                                                        |
+| ------------- | -------------- | ----------------------------------------------------------- |
+| `SqlDatabase` | `GraphdbBase`  | abstract base of a connection; drivers extend it            |
+| `SqlSetup`    | `GraphdbSetup` | the setup chain, ending with `.attach()`                    |
+| `sqls`        | `graphs`       | the pool of attached connections, by name                   |
+| `SqlHost`     | `GraphHost`    | joins the lifecycle: opens at bootstrap, closes at shutdown |
+| `@InjectSql`  | `@InjectGraph` | lazy accessor over the pool                                 |
 
 The setup keeps the rules of the provider chain where they fit (`prv.7`): a `create(name?)` per
 driver, setup and running in two classes, each setup method called once, a setup attached once,
@@ -59,7 +59,7 @@ a setup never attached stops the start, nothing attached on import.
 - A driver is the only package that installs its library, and re-exports it (`prv.3.2`).
 - **Memgraph** speaks Bolt and Cypher, so it uses `neo4j-driver` too. To keep one copy of the
   library, `@leyyo/graphdb-memgraph` builds on `@leyyo/graphdb-neo4j` as a peer dependency
-  (like `pubsub-redis` on `cache-redis`): `MemgraphDatabase extends Neo4jDatabase`, with its own
+  (like `pubsub-redis` on `cache-redis`): `GraphdbMemgraph extends GraphdbNeo4j`, with its own
   `tech`, default port and error mapping.
 - **Neptune** speaks openCypher over HTTPS (`POST /openCypher`), signed with SigV4 when IAM is on.
   That keeps it off `neo4j-driver`. Gremlin on Neptune goes through `@leyyo/graphdb-gremlin`; its
@@ -71,34 +71,27 @@ a setup never attached stops the start, nothing attached on import.
 ## 4. Setup
 
 ```ts
-const main = Neo4jDatabase.create()
-  .graph({ url: 'neo4j://db:7687', user, password, database: 'neo4j', pool: { max: 50 } })
-  .neo4j({ encrypted: 'ENCRYPTION_ON' })
-  .attach();
-
-const social = ArangoDatabase.create('social')
-  .graph({ url, database: 'social', user, password })
-  .attach();
-
-const kg = NeptuneDatabase.create('kg')
-  .graph({ url: 'https://kg.cluster-xyz.eu-west-1.neptune.amazonaws.com:8182' })
-  .neptune({ region: 'eu-west-1', isIam: true })
+const main = GraphdbNeo4j.create().configure(GRAPHDB_NEO4J_CONFIG).attach(); // GRAPHDB_NEO4J_*
+const social = GraphdbArango.create('social')
+  .configure({ url, database: 'social', user, password })
+  .native({ loadBalancingStrategy: 'ROUND_ROBIN' })
   .attach();
 ```
 
-- `create(name?)`: kebab-case, unique among all graph connections of the process; `default`
-  without a name, a second one without a name is a `DeveloperError`.
-- `.graph(options)`: the Leyyo options of section 5, defined on `GraphSetup`.
-- The driver method takes the library's own options as they are (`.neo4j(...)`, `.memgraph(...)`,
-  `.dgraph(...)`, `.arango(...)`, `.arcade(...)`, `.neptune(...)`, `.gremlin(...)`). Where both set
-  the same thing, the common options win and the driver warns at startup.
-- `.attach()`: checks the required options, creates the connection, adds it to the pool and
-  returns it. Nothing connects before `GraphHost` opens it at bootstrap.
+- The leyyo `dsr` rule: `create(name?)` (kebab-case, `main` without one), one `.configure(...)`
+  (the options, or the config's token, class or an arrow returning it, read at bootstrap), an
+  optional `.native(...)` with the library's own options and `.attach()`. Another name reads
+  `GRAPHDB_{DRIVER}_{NAME}_*`. Where the options and `.native(...)` set the same thing, the options
+  win and the driver warns.
+- Memgraph only speaks Neo4j's Bolt protocol: its class extends `GraphdbNeo4j`, its config
+  (`GRAPHDB_MEMGRAPH_*`) is its own with no fallback (`dsr.5.7`).
+- `.attach()` creates the connection, adds it to the pool and returns it. Nothing connects before
+  `GraphHost` opens it at bootstrap.
 
 ## 5. Common options
 
 ```ts
-interface GraphOptions {
+interface GraphdbServerOptions {
   url: string; // the driver's scheme: neo4j:// bolt:// http(s):// ws(s):// dgraph://
   database?: string; // Neo4j database, ArangoDB database, ArcadeDB database
   user?: string;
@@ -113,21 +106,22 @@ interface GraphOptions {
   narrows what is required (ArangoDB and ArcadeDB need `database`; Neptune with IAM takes no
   `user` / `password`).
 - Credentials are never read from the URL's user info; they come in `user` and `password`.
-- Values come from the application's config.
+- Values come from the options or from the driver's config, `GraphdbServerConfig` under the
+  driver's prefix (`GRAPHDB_NEO4J_URL`, `_POOL_MAX`, ...).
 
 ## 6. DI and the pool
 
 ```ts
-graphs.get(); // GraphDatabase named `default`
+graphs.get(); // GraphdbBase named `main`
 graphs.get('social');
-graphs.get(ArangoDatabase, 'social'); // typed: `native` is arangojs's Database
+graphs.get(GraphdbArango, 'social'); // typed: `native` is arangojs's Database
 graphs.find('social');
 graphs.list();
 
 @Injectable()
 class FriendService {
-  @InjectGraph('social') accessor db!: GraphDatabase;
-  @InjectGraph(ArangoDatabase, 'social') accessor arango!: ArangoDatabase;
+  @InjectGraph('social') accessor db!: GraphdbBase;
+  @InjectGraph(GraphdbArango, 'social') accessor arango!: GraphdbArango;
 }
 ```
 
@@ -140,7 +134,7 @@ at shutdown.
 ## 7. The connection
 
 ```ts
-abstract class GraphDatabase<N = unknown> {
+abstract class GraphdbBase<N = unknown> {
   readonly name: string;
   readonly tech: string; // 'neo4j', 'memgraph', 'dgraph', 'arango', 'arcade', 'neptune', 'gremlin'
   readonly native: N;
@@ -202,12 +196,11 @@ the original error is the `cause`, no class carries a code (`err.1.1`).
 - `@leyyo/graphdb/testing` ships the shared suite every driver must pass (`graphSuite`): setup
   checks, the pool, `execute` with parameters, the error classes. The queries of the suite are
   given by each driver in its own language.
-- The base tests run on a fake driver. Every driver runs the suite when its URL is set and is
-  skipped otherwise: `NEO4J_URL`, `MEMGRAPH_URL`, `DGRAPH_URL`, `ARANGO_URL`, `ARCADE_URL`,
-  `GREMLIN_URL`, `NEPTUNE_URL` (with the user and password in separate variables where needed).
+- The base tests run on a fake driver. Every driver runs the suite when its own keys are set
+  (`GRAPHDB_{DRIVER}_URL`, `_USER`, `_PASSWORD`, `_DATABASE`) and is skipped otherwise.
 - A local run, in throwaway containers: `neo4j:5`, `memgraph/memgraph`, `dgraph/standalone`,
   `arangodb:3.12`, `arcadedata/arcadedb`, `tinkerpop/gremlin-server`. Neptune has no local image;
-  its HTTP and signing are tested against a fake server, the real one only with `NEPTUNE_URL`.
+  its HTTP and signing are tested against a fake server, the real one only with `GRAPHDB_NEPTUNE_URL`.
 
 ## 10. Phases
 
@@ -225,17 +218,17 @@ Taken on 2026-11-07:
    its own for every Gremlin Server.
 4. **Phases.** Every driver at once, Gremlin included.
 5. **Neo4j integers.** `disableLosslessIntegers` on by default, so rows hold plain numbers;
-   `.neo4j({ disableLosslessIntegers: false })` keeps neo4j's `Integer`.
+   `.native({ disableLosslessIntegers: false })` keeps neo4j's `Integer`.
 6. **ArcadeDB transport.** The HTTP API through Node's `fetch`; the language per connection
-   (`.arcade({ language })`, `sql` by default) and per call in `native` (`ArcadeClient`).
+   (`language` of the options, `sql` by default) and per call in `native` (`ArcadeClient`).
 7. **Dgraph writes.** `execute` is a read-only DQL query; mutations, upserts and schema changes
    through `native`.
 8. **Neptune auth.** IAM optional (`isIam`, with `region`); credentials from the AWS SDK's default
-   chain, or a provider function in `.neptune({ credentials })`, never keys in the config.
+   chain, or a provider function in the options (`credentials`), never keys in the config.
 9. **HTTP clients of our own.** `ArcadeClient` and `NeptuneClient` throw the error classes of
    `@leyyo/graphdb` themselves; their failures (`ArcadeFailure`, `NeptuneFailure`) are the causes.
-10. **Memory graph** (`prv.6.8`). `MemoryGraphDatabase` in `@leyyo/graphdb/testing`, `tech`
-    `memory`, attached without `.graph(...)`. Its `native` is a `MemoryGraph`: nodes and edges
+10. **Memory graph** (`prv.6.8`). `GraphdbMemory` in `@leyyo/graphdb/testing`, `tech`
+    `memory`, configured with `.configure({})`. Its `native` is a `MemoryGraph`: nodes and edges
     with labels, types and properties, unique constraints, finding, neighbors, traversals to a
     depth and shortest paths. It runs no query language, since the drivers share none: `execute`
     refuses every query with a `DeveloperError`. `graphSuite` runs against it; its `wrong` query

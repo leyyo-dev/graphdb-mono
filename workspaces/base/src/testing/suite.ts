@@ -4,7 +4,7 @@ import {
   GraphConstraintError,
   GraphQueryError,
   GraphUnavailableError,
-  type GraphDatabase,
+  type GraphdbBase,
 } from '@leyyo/graphdb';
 
 /** A record of the suite: a numeric id and a name. */
@@ -22,15 +22,15 @@ export interface GraphSuiteRow {
  */
 export interface GraphSuiteDialect {
   /** Prepares the scope: a collection, a unique constraint on `id`, a schema. */
-  readonly prepare?: (db: GraphDatabase, scope: string) => Promise<void>;
+  readonly prepare?: (db: GraphdbBase, scope: string) => Promise<void>;
   /** Removes every record of the scope and what `prepare` created. */
-  readonly cleanup: (db: GraphDatabase, scope: string) => Promise<void>;
+  readonly cleanup: (db: GraphdbBase, scope: string) => Promise<void>;
   /** Adds a record, its values as parameters of the query. */
-  readonly insert: (db: GraphDatabase, scope: string, row: GraphSuiteRow) => Promise<void>;
+  readonly insert: (db: GraphdbBase, scope: string, row: GraphSuiteRow) => Promise<void>;
   /** Every record of the scope, ordered by `id`. */
-  readonly selectAll: (db: GraphDatabase, scope: string) => Promise<GraphSuiteRow[]>;
+  readonly selectAll: (db: GraphdbBase, scope: string) => Promise<GraphSuiteRow[]>;
   /** Renames the record of an id. */
-  readonly rename: (db: GraphDatabase, scope: string, row: GraphSuiteRow) => Promise<void>;
+  readonly rename: (db: GraphdbBase, scope: string, row: GraphSuiteRow) => Promise<void>;
   /** A query with a syntax error; missing for a database without a query language. */
   readonly wrong?: string;
   /** Whether the database refuses a second record of the same id (a unique constraint). */
@@ -40,7 +40,7 @@ export interface GraphSuiteDialect {
 /** What the suite runs on. */
 export interface GraphSuiteTarget {
   /** Creates an attached, unopened connection; the name is unique per call. */
-  readonly attach: (name: string) => GraphDatabase;
+  readonly attach: (name: string) => GraphdbBase;
   /** How the suite works on the database. */
   readonly dialect: GraphSuiteDialect;
 }
@@ -55,7 +55,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
   const suffix = `${String(process.pid)}-${String(Date.now())}`;
   const scope = `LeyyoSuite${suffix.replace('-', 'x')}`;
   const { dialect } = target;
-  let db: GraphDatabase;
+  let db: GraphdbBase;
 
   beforeAll(async () => {
     db = target.attach(`suite-${suffix}`);

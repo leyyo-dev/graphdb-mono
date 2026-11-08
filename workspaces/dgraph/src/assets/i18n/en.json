@@ -1,0 +1,7 @@
+{
+  "leyyo.graphdb.dgraph.DgraphSslMode": {
+    "disable": "No TLS",
+    "require": "TLS, any certificate",
+    "verify-ca": "TLS, a verified certificate"
+  }
+}

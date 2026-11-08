@@ -1,10 +1,10 @@
 import { builtin, registry } from '@leyyo/core';
-import type { GraphDatabase } from './database.ts';
-import { graphs, type GraphDatabaseClass } from './pool.ts';
+import type { GraphdbBase } from './base.ts';
+import { graphs, type GraphdbBaseClass } from './pool.ts';
 
 /** What `@InjectGraph` was given. */
 interface InjectGraphOptions {
-  readonly cls?: GraphDatabaseClass<GraphDatabase>;
+  readonly cls?: GraphdbBaseClass<GraphdbBase>;
   readonly name?: string;
 }
 
@@ -15,7 +15,7 @@ const injectGraphDef = builtin('leyyo.graphdb.InjectGraph', () =>
     category: 'di',
     tags: ['graphdb'],
     replace: ({ cls, name }) => ({
-      get: (): GraphDatabase => (cls === undefined ? graphs.get(name) : graphs.get(cls, name)),
+      get: (): GraphdbBase => (cls === undefined ? graphs.get(name) : graphs.get(cls, name)),
     }),
   }),
 );
@@ -28,13 +28,13 @@ type GraphAccessorDecorator<T> = <This>(
 
 /**
  * Injects a graph connection of the pool, read on every access, so the order of setup and
- * bootstrap does not matter: `@InjectGraph('social') accessor db!: GraphDatabase`, typed with
- * `@InjectGraph(ArangoDatabase, 'social') accessor arango!: ArangoDatabase`. Without a name it is
- * `default`; a missing connection, or one of another class, throws on access.
+ * bootstrap does not matter: `@InjectGraph('social') accessor db!: GraphdbBase`, typed with
+ * `@InjectGraph(GraphdbArango, 'social') accessor arango!: GraphdbArango`. Without a name it is
+ * `main`; a missing connection, or one of another class, throws on access.
  */
 export const InjectGraph = injectGraphDef.factory(
-  <D extends GraphDatabase = GraphDatabase>(
-    clsOrName?: GraphDatabaseClass<D> | string,
+  <D extends GraphdbBase = GraphdbBase>(
+    clsOrName?: GraphdbBaseClass<D> | string,
     name?: string,
   ): GraphAccessorDecorator<D> => {
     const options: InjectGraphOptions =

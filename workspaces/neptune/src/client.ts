@@ -49,7 +49,7 @@ export interface NeptuneClientOptions {
 }
 
 /**
- * The client of Neptune's openCypher HTTPS endpoint, the `native` of `NeptuneDatabase`. It signs
+ * The client of Neptune's openCypher HTTPS endpoint, the `native` of `GraphdbNeptune`. It signs
  * its requests with SigV4 when it has credentials, and throws the error classes of
  * `@leyyo/graphdb` already.
  */
@@ -59,7 +59,7 @@ export class NeptuneClient {
   private readonly _options: NeptuneClientOptions;
   private readonly _signer: SignatureV4 | undefined;
 
-  /** Takes the endpoint and how to sign; `NeptuneDatabase` creates it. */
+  /** Takes the endpoint and how to sign; `GraphdbNeptune` creates it. */
   constructor(options: NeptuneClientOptions) {
     this._options = options;
     this.url = options.url.replace(/\/+$/, '');

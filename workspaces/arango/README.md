@@ -40,11 +40,12 @@ The ArangoDB driver of `@leyyo/graphdb`, on `arangojs`. Applications import `ara
 `Database` from here and never install the library themselves.
 
 ```ts
-import { ArangoDatabase } from '@leyyo/graphdb-arango';
+import { GRAPHDB_ARANGO_CONFIG, GraphdbArango } from '@leyyo/graphdb-arango';
 
-const social = ArangoDatabase.create('social')
-  .graph({ url: 'http://db:8529', database: 'social', user, password, pool: { max: 20 } })
-  .arango({ loadBalancingStrategy: 'ROUND_ROBIN' }) // arangojs's own config
+GraphdbArango.create().configure(GRAPHDB_ARANGO_CONFIG).attach(); // GRAPHDB_ARANGO_*
+const social = GraphdbArango.create('social')
+  .configure({ url: 'http://db:8529', database: 'social', user, password, pool: { max: 20 } })
+  .native({ loadBalancingStrategy: 'ROUND_ROBIN' }) // arangojs's own config
   .attach();
 
 await social.execute('INSERT { name: @name } INTO @@users', { '@users': 'users', name: 'Ada' });
@@ -54,3 +55,34 @@ Queries are AQL with `@name` parameters (`@@name` for a collection); the rows ar
 cursor. `native` is arangojs's `Database`: collections, graphs and transactions go through it, and
 `social.mapError(e)` turns its errors into the error classes of `@leyyo/graphdb`. arangojs makes a
 request per call, so `connectTimeoutMs` is not used.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                                   | Type                 | Default    | Secret | Aliases |
+| ------------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `GRAPHDB_ARANGO_URL`                  | text                 | (required) |        |         |
+| `GRAPHDB_ARANGO_DATABASE`             | text \| undefined    | (optional) |        |         |
+| `GRAPHDB_ARANGO_USER`                 | text \| undefined    | (optional) |        |         |
+| `GRAPHDB_ARANGO_PASSWORD`             | text \| undefined    | (optional) | secret |         |
+| `GRAPHDB_ARANGO_POOL_MAX`             | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_ARANGO_POOL_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_ARANGO_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_ARANGO_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The package defines no developer error codes.
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->
