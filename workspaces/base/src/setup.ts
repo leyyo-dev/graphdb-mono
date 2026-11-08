@@ -73,6 +73,12 @@ export class GraphdbSetup<
     this._name = name ?? GRAPHDB_DEFAULT_NAME;
     this._create = create;
     this._own = own;
+    attachGuard.check({
+      kind: 'graph connection',
+      name: this._name,
+      owner: '@leyyo/graphdb',
+      skipCreator: true,
+    });
     databasePool.track(this);
   }
 
