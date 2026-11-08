@@ -66,6 +66,27 @@ Errors: `GraphUnavailableError` and `GraphAuthenticationError` (503), `GraphCons
 `GraphConflictError` (409), `GraphQueryError` and `GraphDatabaseError` for anything else. The
 original error is the cause.
 
+## Hooks
+
+The application attaches hooks that are told when a connection opens and closes (`docs/hooks.md`
+of leyyo/common-mono):
+
+```ts
+graphs.hook({ opened: (e) => registry.add(e), closed: (e) => registry.remove(e) }); // a GraphdbHook
+graphs.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } }); // or a transport
+```
+
+- `opened` (channel `graphdb.opened`), after a connection opened: `area` (`graphdb`), `tech`, `name`,
+  the driver class, how `.configure(...)` was given (and the config's FQN, prefix and key sources),
+  the resolved options in `fields`, `omitted`, `hasNative` and `openedAt`. A `@Secret()` field of
+  the driver's config goes out as an HMAC-SHA256 digest with the `digestKey`, never in clear;
+  without a key it is left out and named in `omitted`, as objects only code gives are.
+- `closed` (channel `graphdb.closed`), after it closed: `area`, `tech`, `name`, `closedAt` and
+  `openMs`.
+- Hooks run after the work, never awaited by it; a failing hook is logged and dropped. Nothing is
+  built while no hook is attached. Only the application attaches (`attachGuard`). Memory
+  connections report too.
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `GraphHost` gives every connection a

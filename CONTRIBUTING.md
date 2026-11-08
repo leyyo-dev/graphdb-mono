@@ -41,6 +41,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   attaches `graphdbMetrics` (`graphdb_operations_total{connection, op, result}`,
   `graphdb_operation_duration_seconds{connection, op}`), measured in the base for every driver;
   labels never hold the query, its parameters, node ids or graph labels (`inf.4.3`).
+- Hooks (`docs/hooks.md` of leyyo/common-mono): `graphs.hook(...)` attaches a `GraphdbHook`
+  (`SourceHook` of `@leyyo/core`) or a transport to `graphdbHooks` (`src/hooks.ts`, not exported).
+  `GraphdbBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`
+  calls `sourceHookTool.closed(...)`, so every driver and the memory graph report; `graphs.$testReset()`
+  forgets the hooks too.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `workspaces/base/src/assets/i18n/en.json` (the leyyo `txt` rule); a test

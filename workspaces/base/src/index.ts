@@ -21,6 +21,8 @@ export {
   type GraphErrorClass,
 } from './errors.ts';
 export { GraphHost } from './host.ts';
+export type { GraphdbHook } from './hooks.ts';
+export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export { InjectGraph } from './inject.ts';
 export {
   graphdbMetrics,

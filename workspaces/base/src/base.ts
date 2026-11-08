@@ -1,4 +1,10 @@
-import { BaseError, DeveloperError, sourceSettings, type SourceSettings } from '@leyyo/core';
+import {
+  BaseError,
+  DeveloperError,
+  sourceHookTool,
+  sourceSettings,
+  type SourceSettings,
+} from '@leyyo/core';
 import {
   GraphConflictError,
   GraphConstraintError,
@@ -6,6 +12,7 @@ import {
   GraphUnavailableError,
   type GraphErrorClass,
 } from './errors.ts';
+import { graphdbHooks } from './hooks.ts';
 import { graphdbMetrics, type GraphOperation } from './metrics.ts';
 
 /**
@@ -56,6 +63,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   private _graphdbResolved: O | undefined;
   private _graphdbLeyyo: GraphdbBaseLeyyo<O> | undefined;
   private _native: N | undefined;
+  private _graphdbOpenedAt = 0;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave.
@@ -133,7 +141,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open.
+   * nothing when it is open. Once open, the hooks of `graphs.hook(...)` are told (`opened`).
    * @throws {GraphUnavailableError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -149,10 +157,21 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
         throw this.mapError(e, 'connect');
       }
     });
+    this._graphdbOpenedAt = Date.now();
+    sourceHookTool.opened(graphdbHooks, {
+      area: 'graphdb',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._graphdbSettings,
+      options: this.resolved(),
+      library: this._graphdbLibrary,
+    });
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. The
+   * hooks are told (`closed`), also when the library fails to close it.
    * @throws {GraphDatabaseError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
@@ -165,6 +184,13 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       await this.shut(native);
     } catch (e) {
       throw this.mapError(e, 'close');
+    } finally {
+      sourceHookTool.closed(graphdbHooks, {
+        area: 'graphdb',
+        tech: this.tech,
+        name: this.name,
+        openedAt: this._graphdbOpenedAt,
+      });
     }
   }
 

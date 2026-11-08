@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, sourceHookTool, type SourceOpened } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -174,5 +174,35 @@ describe('[3.1] against a fake server', () => {
         .configure({ url: base, database: 'kg', language: 'sparql' as ArcadeLanguage })
         .attach(),
     ).toThrow(DeveloperError);
+  });
+
+  it('[3.1.5] the hook gets the password given in options as a digest, never in clear', async () => {
+    const key = { id: 'k1', secret: 'hook-key' };
+    const events: SourceOpened[] = [];
+    const sent: object[] = [];
+    graphs.hook({ opened: (e) => void events.push(e) }, { digestKey: key });
+    graphs.hook({
+      send: (_channel, data) => {
+        sent.push(data);
+        return Promise.resolve();
+      },
+      request: () => Promise.reject(new Error('not used')),
+      consume: () => Promise.resolve(() => Promise.resolve()),
+    });
+    const db = await opened();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events[0]).toMatchObject({
+      area: 'graphdb',
+      tech: 'arcade',
+      name: 'main',
+      given: 'options',
+      fields: { url: `${base}/`, database: 'kg', user: 'root' },
+    });
+    expect(events[0]?.fields['password']).toEqual(sourceHookTool.digest('secret', key));
+    expect(JSON.stringify(events)).not.toContain('"secret"');
+    // A hook without a key leaves the secret out.
+    expect(sent[0]).toMatchObject({ omitted: ['password'] });
+    expect(JSON.stringify(sent)).not.toContain('"secret"');
+    await db.close();
   });
 });

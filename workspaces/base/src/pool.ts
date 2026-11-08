@@ -1,5 +1,6 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
 import { GRAPHDB_DEFAULT_NAME, type GraphdbBase } from './base.ts';
+import { graphdbHooks, type GraphdbHook } from './hooks.ts';
 
 /**
  * A class of graph connections, abstract ones included. Only its prototype and name are needed, so
@@ -29,7 +30,16 @@ export interface GraphPool {
   find(name?: string): GraphdbBase | undefined;
   /** Every connection, in the order they were attached. */
   list(): GraphdbBase[];
-  /** Only for tests: forgets every connection and setup without closing them. */
+  /**
+   * Attaches a hook that is told when a connection opens and closes (`docs/hooks.md` of
+   * leyyo/common-mono): a `GraphdbHook`, or a transport that sends its events on `graphdb.opened`
+   * and `graphdb.closed`. `options.digestKey` digests the secrets of the options; without it they
+   * are left out. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(hookOrTransport: GraphdbHook | HookTransport, options?: TransportHookOptions): void;
+  /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
 
@@ -72,9 +82,14 @@ export class GraphPoolImpl implements GraphPool {
     return [...this._databases.values()];
   }
 
+  hook(hookOrTransport: GraphdbHook | HookTransport, options?: TransportHookOptions): void {
+    graphdbHooks.add(hookOrTransport, options);
+  }
+
   $testReset(): void {
     this._databases.clear();
     this._pending.clear();
+    graphdbHooks.$testReset();
   }
 
   /** Remembers a setup until it is attached. */

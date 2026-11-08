@@ -239,3 +239,9 @@ Taken on 2026-11-07:
     `execute` and `ping`, so every driver has them; `ping` is its own `op`, as in columnar-mono.
     `result` is `ok`, `conflict` (`GraphConflictError` or `GraphConstraintError`, 409) or `error`.
     The labels never hold the query, its parameters, node ids or graph labels (`inf.4.3`).
+12. **Hooks** (2026-11-08, `docs/hooks.md` of leyyo/common-mono). `graphs.hook(hookOrTransport,
+options?)` attaches a `GraphdbHook` (`= SourceHook`) or a transport; the base tells them
+    `opened` after a connection opened and `closed` after it closed (channels `graphdb.opened`,
+    `graphdb.closed`), with secrets of the driver's config as digests. No graph driver shares a
+    connection of another repo (Memgraph has its own config, `dsr.5.7`), so `sharedWith` is never
+    set.
