@@ -45,7 +45,7 @@ install it themselves.
 ```ts
 import { GRAPHDB_GREMLIN_CONFIG, GraphdbGremlin } from '@leyyo/graphdb-gremlin';
 
-GraphdbGremlin.create().configure(GRAPHDB_GREMLIN_CONFIG).attach(); // GRAPHDB_GREMLIN_*
+GraphdbGremlin.configure(GRAPHDB_GREMLIN_CONFIG); // GRAPHDB_GREMLIN_*
 const kg = GraphdbGremlin.create('kg')
   .configure({ url: 'wss://db:8182/gremlin', user, password, traversalSource: 'g' }) // SASL with a user
   .native({ mimeType: 'application/vnd.graphbinary-v1.0' }) // gremlin's Client options

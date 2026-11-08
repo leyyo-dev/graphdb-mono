@@ -44,7 +44,7 @@ here and never install it themselves.
 ```ts
 import { GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph, dgraph } from '@leyyo/graphdb-dgraph';
 
-GraphdbDgraph.create().configure(GRAPHDB_DGRAPH_CONFIG).attach(); // GRAPHDB_DGRAPH_*
+GraphdbDgraph.configure(GRAPHDB_DGRAPH_CONFIG); // GRAPHDB_DGRAPH_*
 const kg = GraphdbDgraph.create('kg')
   // user and password log in with ACLs; sslmode, apiKey and bearerToken go to the connection string
   .configure({ url: 'dgraph://db:9080', user, password, sslmode: 'verify-ca' })

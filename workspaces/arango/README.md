@@ -42,7 +42,7 @@ The ArangoDB driver of `@leyyo/graphdb`, on `arangojs`. Applications import `ara
 ```ts
 import { GRAPHDB_ARANGO_CONFIG, GraphdbArango } from '@leyyo/graphdb-arango';
 
-GraphdbArango.create().configure(GRAPHDB_ARANGO_CONFIG).attach(); // GRAPHDB_ARANGO_*
+GraphdbArango.configure(GRAPHDB_ARANGO_CONFIG); // GRAPHDB_ARANGO_*
 const social = GraphdbArango.create('social')
   .configure({ url: 'http://db:8529', database: 'social', user, password, pool: { max: 20 } })
   .native({ loadBalancingStrategy: 'ROUND_ROBIN' }) // arangojs's own config

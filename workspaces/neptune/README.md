@@ -46,7 +46,7 @@ with SigV4 when IAM authentication is on. Gremlin on Neptune goes through
 ```ts
 import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';
 
-GraphdbNeptune.create().configure(GRAPHDB_NEPTUNE_CONFIG).attach(); // GRAPHDB_NEPTUNE_*, AWS_REGION
+GraphdbNeptune.configure(GRAPHDB_NEPTUNE_CONFIG); // GRAPHDB_NEPTUNE_*, AWS_REGION
 const kg = GraphdbNeptune.create('kg')
   .configure({
     url: 'https://kg.cluster-xyz.eu-west-1.neptune.amazonaws.com:8182',

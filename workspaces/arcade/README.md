@@ -42,7 +42,7 @@ no Node.js library of ArcadeDB to install.
 ```ts
 import { GRAPHDB_ARCADE_CONFIG, GraphdbArcade } from '@leyyo/graphdb-arcade';
 
-GraphdbArcade.create().configure(GRAPHDB_ARCADE_CONFIG).attach(); // GRAPHDB_ARCADE_*
+GraphdbArcade.configure(GRAPHDB_ARCADE_CONFIG); // GRAPHDB_ARCADE_*
 const kg = GraphdbArcade.create('kg')
   // language: the language of execute; `sql` by default
   .configure({ url: 'http://db:2480', database: 'kg', user, password, language: 'cypher' })
