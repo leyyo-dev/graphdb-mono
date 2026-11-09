@@ -43,7 +43,7 @@ export interface GraphdbSetupLeyyo<D extends GraphdbBase> {
 /**
  * The setup of a graph connection: `.configure(...)` (required), `.native(...)` (optional),
  * `.hook(...)` (optional, repeatable), `.attach()`. Each method but `.hook(...)` is called at most
- * once; a setup is attached once, and one never attached stops the start. `L` is the type of the
+ * once; a setup is attached once, and one left without `.attach()` is attached at the start. `L` is the type of the
  * library's own options.
  */
 export class GraphdbSetup<
@@ -165,7 +165,12 @@ export class GraphdbSetup<
       throw new DeveloperError(
         'leyyo.graphdb.missing-options',
         'A graph setup needs .configure(...) before .attach()',
-        { name: this._name, method: 'configure' },
+        {
+          name: this._name,
+          method: 'configure',
+          hint: 'A connection is built from its settings: the options in code or the config class read at bootstrap; a setup without them has nothing to connect with.',
+          fix: "Call .configure(...) on the setup: GraphdbNeo4j.configure(GRAPHDB_NEO4J_CONFIG), or GraphdbNeo4j.named('social').configure({ url, user, password }).",
+        },
       );
     }
     this._isUsed = true;
@@ -183,7 +188,11 @@ export class GraphdbSetup<
       throw new DeveloperError(
         'leyyo.graphdb.repeated-option',
         `.${method}() can be called once on a graph setup`,
-        { method },
+        {
+          method,
+          hint: 'Each setup method sets one group of settings; a second call would silently replace the first.',
+          fix: `Pass everything in one .${method}(...) call; for a second connection, start a new setup with a name: GraphdbNeo4j.named('other').configure({ ... }).`,
+        },
       );
     }
   }
@@ -193,6 +202,10 @@ export class GraphdbSetup<
       throw new DeveloperError(
         'leyyo.graphdb.attached',
         'This graph setup is already attached; create a new one',
+        {
+          hint: 'A setup builds one connection when it is attached; after it, its methods and attach() no longer reach anything.',
+          fix: "Call .configure(...), .native(...) and .hook(...) before .attach(), and start a new setup for another connection: GraphdbNeo4j.named('other').configure({ ... }).",
+        },
       );
     }
   }

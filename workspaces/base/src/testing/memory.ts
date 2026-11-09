@@ -486,7 +486,11 @@ export class GraphdbMemory extends GraphdbBase<MemoryGraph, GraphdbMemoryOptions
       new DeveloperError(
         'leyyo.graphdb.memory.no-query',
         'The memory graph runs no query language; use its native MemoryGraph',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'GraphdbMemory stands in for a graph database in tests; it keeps nodes and edges in memory and parses no query language.',
+          fix: 'Use its native MemoryGraph in the test (db.native), or run the test against a driver with a server, e.g. GraphdbNeo4j.configure({ url, user, password }).',
+        },
       ),
     );
   }

@@ -37,7 +37,7 @@ Databases are not providers (`prv.6.1`). The shape is the one of sql-mono:
 
 The setup keeps the rules of the provider chain where they fit (`prv.7`): a `create(name?)` per
 driver, setup and running in two classes, each setup method called once, a setup attached once,
-a setup never attached stops the start, nothing attached on import.
+a setup left without `.attach()` attached at the start, nothing attached on import.
 
 ## 3. Packages
 

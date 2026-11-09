@@ -105,7 +105,11 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       throw new DeveloperError(
         'leyyo.graphdb.invalid-name',
         'A graph connection name is kebab-case',
-        { name: given },
+        {
+          name: given,
+          hint: 'A connection name is a lookup key (graphs.get(name)), a config prefix part and a metric label; kebab-case keeps it one form everywhere.',
+          fix: `Give the setup a kebab-case name: ${this.constructor.name}.named('social').configure({ ... }), or ${this.constructor.name}.configure({ ... }) for main.`,
+        },
       );
     }
     this.tech = tech;
@@ -154,7 +158,11 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       throw new DeveloperError(
         'leyyo.graphdb.not-open',
         'The native client exists once the connection is open',
-        { database: this.name },
+        {
+          database: this.name,
+          hint: 'The client of the library is created when the connection opens at bootstrap (GraphHost); before it there is none.',
+          fix: 'Read native in a method that runs after the start (a request handler, an @OnReady method), not in a constructor or at import time.',
+        },
       );
     }
     return this._native;

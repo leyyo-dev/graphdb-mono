@@ -185,7 +185,6 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.graphdb.duplicate-name`  | A graph connection of this name is already attached    |
 | `leyyo.graphdb.invalid-name`    | A graph connection name is kebab-case                  |
 | `leyyo.graphdb.missing-options` | A graph setup needs .configure(...) before .attach()   |
-| `leyyo.graphdb.not-attached`    | A graph setup was created but never attached           |
 | `leyyo.graphdb.not-found`       | No graph connection of this name                       |
 | `leyyo.graphdb.not-open`        | The native client exists once the connection is open   |
 | `leyyo.graphdb.repeated-option` | .${method}() can be called once on a graph setup       |

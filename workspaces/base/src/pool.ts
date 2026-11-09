@@ -64,13 +64,21 @@ export class GraphPoolImpl implements GraphPool {
     if (found === undefined) {
       throw new DeveloperError('leyyo.graphdb.not-found', 'No graph connection of this name', {
         name: given,
+        hint: 'graphs.get(name) and @InjectGraph(name) find only connections whose setup was created with that name; main is the one without a name.',
+        fix: `Create the setup with this name, e.g. GraphdbNeo4j.named('${given}').configure({ ... }), or ask for the name a setup was given.`,
       });
     }
     if (cls !== undefined && !Object.prototype.isPrototypeOf.call(cls.prototype, found)) {
       throw new DeveloperError(
         'leyyo.graphdb.wrong-class',
         'The graph connection of this name is of another class',
-        { name: given, expected: cls.name, actual: found.constructor.name },
+        {
+          name: given,
+          expected: cls.name,
+          actual: found.constructor.name,
+          hint: `The connection ${given} was created by ${found.constructor.name}; the class asked for types native, so it must be the driver's own class or a base of it.`,
+          fix: `Ask with its class, graphs.get(${found.constructor.name}, '${given}') or @InjectGraph(${found.constructor.name}, '${given}'), or with the name alone for a GraphdbBase.`,
+        },
       );
     }
     return found;
@@ -114,7 +122,11 @@ export class GraphPoolImpl implements GraphPool {
       throw new DeveloperError(
         'leyyo.graphdb.duplicate-name',
         'A graph connection of this name is already attached',
-        { name: database.name },
+        {
+          name: database.name,
+          hint: 'A name finds one connection (graphs.get(name), @InjectGraph, config keys <PREFIX>_<NAME>_*); two setups of one name would hide each other.',
+          fix: "Give each setup its own name: GraphdbNeo4j.named('reports').configure({ ... }); a second setup of main needs a name too.",
+        },
       );
     }
     this._databases.set(database.name, database);
