@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-dgraph",
-  "version": "4.1.12",
+  "version": "4.1.13",
   "description": "The Dgraph driver of the Leyyo graph base, on dgraph-js (gRPC, DQL)",
   "keywords": [
     "leyyo",

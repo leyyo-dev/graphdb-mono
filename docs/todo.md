@@ -18,3 +18,8 @@
   batches, Gremlin `client.stream`).
 - [7][nth] **More databases**: JanusGraph and Cosmos DB need nothing of their own (Gremlin);
   TigerGraph, NebulaGraph or FalkorDB as drivers of their own when a project needs them.
+- [8][nth] **An entity layer for graphs** (the user, 2026-11-11): a model of nodes and edges with
+  their properties, like `@leyyo/entity` for documents (or an ORM), that a project writes to once
+  and every graph driver runs (Memgraph, Neo4j, Neptune, Gremlin, ArangoDB, Dgraph), compiling the
+  queries per driver. Until then a project that queries a graph picks one query language (the
+  openCypher family) and its graph drivers are fixed; with it, the others become options.
