@@ -45,6 +45,7 @@ describe.skipIf(url === undefined)('[2] ArcadeDB server', () => {
       },
       wrong: 'SELEC FROM nothing',
       hasConstraints: true,
+      transaction: () => ({}),
     },
   });
 

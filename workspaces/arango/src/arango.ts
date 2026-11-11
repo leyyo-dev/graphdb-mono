@@ -8,6 +8,8 @@ import {
   GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
+  type GraphNativeTransaction,
+  type GraphTransactionOptions,
   type GraphdbServerOptions,
   type GraphParams,
   type GraphdbSettings,
@@ -110,6 +112,31 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
       queryTimeoutOf(this.resolved().queryTimeoutMs),
     );
     return cursor.all();
+  }
+
+  /**
+   * A stream transaction: ArangoDB locks the collections it writes when it begins, so they are
+   * given (`transaction(work, { write: ['orders'] })`); others are read implicitly.
+   */
+  protected override async begin(
+    native: Database,
+    options: GraphTransactionOptions,
+  ): Promise<GraphNativeTransaction> {
+    const trx = await native.beginTransaction(
+      { write: [...(options.write ?? [])], read: [...(options.read ?? [])] },
+      { allowImplicit: true },
+    );
+    const timeout = queryTimeoutOf(this.resolved().queryTimeoutMs);
+    return {
+      run: <R>(query: string, params?: GraphParams): Promise<R[]> =>
+        trx.step(async () => (await native.query<R>(query, { ...params }, timeout)).all()),
+      commit: async () => {
+        await trx.commit();
+      },
+      rollback: async () => {
+        await trx.abort();
+      },
+    };
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {

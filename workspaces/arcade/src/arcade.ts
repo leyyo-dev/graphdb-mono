@@ -8,6 +8,7 @@ import {
   GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
+  type GraphNativeTransaction,
   type GraphParams,
   type GraphdbSettings,
   type GraphdbHook,
@@ -125,6 +126,17 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
 
   protected run<R>(native: ArcadeClient, query: string, params?: GraphParams): Promise<R[]> {
     return native.command<R>(query, params, { op: 'execute' });
+  }
+
+  /** A transaction of a session of the HTTP API (`/begin`, `/commit`, `/rollback`). */
+  protected override async begin(native: ArcadeClient): Promise<GraphNativeTransaction> {
+    const session = await native.begin();
+    return {
+      run: <R>(query: string, params?: GraphParams): Promise<R[]> =>
+        native.command<R>(query, params, { op: 'transaction', session }),
+      commit: () => native.commit(session),
+      rollback: () => native.rollback(session),
+    };
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {

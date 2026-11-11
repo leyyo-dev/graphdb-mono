@@ -55,6 +55,8 @@ describe.skipIf(url === undefined)('[2] Gremlin server', () => {
       },
       wrong: 'g.V(.count()',
       hasConstraints: true,
+      // TinkerGraph, the local server, has no transactions; sessions wait for a graph that has them.
+      transaction: false,
     },
   });
 });

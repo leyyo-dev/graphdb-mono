@@ -171,6 +171,19 @@ interface GraphResult<R> {
   Who needs them reads them from `native`.
 - Whatever `execute` does not cover goes through `native`; its errors are the library's own, and
   `mapError` turns them into the classes of section 8.
+- `transaction(work, options?)` (2026-11-11) runs `work(tx)`: its `tx.execute` calls are
+  committed when `work` ends and rolled back when it throws, which `transaction` throws again,
+  mapped. A query after the end is the developer error `leyyo.graphdb.transaction-ended`. Measured
+  as the operation `transaction`. Per driver:
+  | Driver                                                                            | Transaction                                                                        |
+  | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+  | Neo4j, Memgraph                                                                   | `session.beginTransaction()` of a write session, closed with it                    |
+  | ArangoDB                                                                          | a stream transaction; the collections it writes are given: `{ write: ['x'] }`      |
+  | ArcadeDB                                                                          | a session of the HTTP API: `/begin`, the session header, `/commit`, `/rollback`    |
+  | Dgraph                                                                            | none yet: `execute` runs only queries (todo [5])                                   |
+  | Gremlin                                                                           | none yet: TinkerGraph has none; sessions wait for a transactional graph (todo [2]) |
+  | Neptune                                                                           | none: openCypher over HTTP runs one request at a time                              |
+  | The ones without refuse with the developer error `leyyo.graphdb.no-transactions`. |
 
 ## 8. Errors
 

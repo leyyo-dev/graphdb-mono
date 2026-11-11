@@ -5,6 +5,8 @@ import {
   GraphQueryError,
   GraphUnavailableError,
   type GraphdbBase,
+  type GraphExecutor,
+  type GraphTransactionOptions,
 } from '@leyyo/graphdb';
 
 /** A record of the suite: a numeric id and a name. */
@@ -26,15 +28,20 @@ export interface GraphSuiteDialect {
   /** Removes every record of the scope and what `prepare` created. */
   readonly cleanup: (db: GraphdbBase, scope: string) => Promise<void>;
   /** Adds a record, its values as parameters of the query. */
-  readonly insert: (db: GraphdbBase, scope: string, row: GraphSuiteRow) => Promise<void>;
+  readonly insert: (db: GraphExecutor, scope: string, row: GraphSuiteRow) => Promise<void>;
   /** Every record of the scope, ordered by `id`. */
-  readonly selectAll: (db: GraphdbBase, scope: string) => Promise<GraphSuiteRow[]>;
+  readonly selectAll: (db: GraphExecutor, scope: string) => Promise<GraphSuiteRow[]>;
   /** Renames the record of an id. */
-  readonly rename: (db: GraphdbBase, scope: string, row: GraphSuiteRow) => Promise<void>;
+  readonly rename: (db: GraphExecutor, scope: string, row: GraphSuiteRow) => Promise<void>;
   /** A query with a syntax error; missing for a database without a query language. */
   readonly wrong?: string;
   /** Whether the database refuses a second record of the same id (a unique constraint). */
   readonly hasConstraints: boolean;
+  /**
+   * The options of `transaction` for the scope (ArangoDB writes its collection); `false` for a
+   * database without transactions, whose `transaction` must refuse with a developer error.
+   */
+  readonly transaction: ((scope: string) => GraphTransactionOptions) | false;
 }
 
 /** What the suite runs on. */
@@ -115,6 +122,57 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
           database: db.name,
           op: 'execute',
         });
+      },
+    );
+  });
+
+  describe(`[${n}.5] transactions`, () => {
+    const { transaction } = dialect;
+
+    it.skipIf(transaction === false)(
+      `[${n}.5.1] the queries of a transaction are committed together when its work ends`,
+      async () => {
+        const answer = await db.transaction(
+          async (tx) => {
+            await dialect.insert(tx, scope, { id: 31, name: 'tx-one' });
+            await dialect.insert(tx, scope, { id: 32, name: 'tx-two' });
+            return 'done';
+          },
+          transaction === false ? {} : transaction(scope),
+        );
+        expect(answer).toBe('done');
+        const ids = (await dialect.selectAll(db, scope)).map((r) => r.id);
+        expect(ids).toEqual(expect.arrayContaining([31, 32]));
+      },
+    );
+
+    it.skipIf(transaction === false)(
+      `[${n}.5.2] a work that throws rolls every query back, and its error comes out`,
+      async () => {
+        const failure = await db
+          .transaction(
+            async (tx) => {
+              await dialect.insert(tx, scope, { id: 41, name: 'tx-lost' });
+              throw new GraphQueryError({ reason: 'the work of the suite fails' });
+            },
+            transaction === false ? {} : transaction(scope),
+          )
+          .then(
+            () => undefined,
+            (e: unknown) => e,
+          );
+        expect(failure).toBeInstanceOf(GraphQueryError);
+        const ids = (await dialect.selectAll(db, scope)).map((r) => r.id);
+        expect(ids).not.toContain(41);
+      },
+    );
+
+    it.skipIf(transaction !== false)(
+      `[${n}.5.3] a database without transactions refuses one with a developer error`,
+      async () => {
+        await expect(db.transaction(() => Promise.resolve(1))).rejects.toThrow(
+          expect.objectContaining({ code: 'leyyo.graphdb.no-transactions' }),
+        );
       },
     );
   });

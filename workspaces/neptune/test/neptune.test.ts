@@ -44,6 +44,8 @@ describe.skipIf(url === undefined)('[2] Neptune cluster', () => {
       },
       wrong: 'MATC (n) RETURN n',
       hasConstraints: false,
+      // openCypher over HTTP runs one request at a time, no transaction across them.
+      transaction: false,
     },
   });
 });

@@ -47,6 +47,7 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
       },
       wrong: 'MATC (n) RETURN n',
       hasConstraints: true,
+      transaction: () => ({}),
     },
   });
 });

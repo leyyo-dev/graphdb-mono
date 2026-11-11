@@ -28,6 +28,43 @@ export interface GraphResult<R = Record<string, unknown>> {
   readonly rows: R[];
 }
 
+/** What runs queries: a connection, or a transaction of one. */
+export interface GraphExecutor {
+  /**
+   * Runs one query in the database's own language with its parameters.
+   * @throws {GraphUnavailableError} and the other error classes, mapped from the library's error.
+   */
+  execute<R = Record<string, unknown>>(
+    query: string,
+    params?: GraphParams,
+  ): Promise<GraphResult<R>>;
+}
+
+/** A transaction: its queries are committed together, or rolled back together. */
+export type GraphTransaction = GraphExecutor;
+
+/** Options of `transaction`. */
+export interface GraphTransactionOptions {
+  /**
+   * The collections the transaction writes (ArangoDB declares them when it begins one); the other
+   * drivers need none.
+   */
+  readonly write?: readonly string[];
+  /** The collections it only reads (ArangoDB); others are read implicitly. */
+  readonly read?: readonly string[];
+}
+
+/**
+ * A transaction as a driver runs it.
+ * @internal
+ */
+export interface GraphNativeTransaction {
+  /** Runs one query in the transaction and gives its rows. */
+  run<R>(query: string, params?: GraphParams): Promise<R[]>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+
 /** The name of a graph connection created without one. */
 export const GRAPHDB_DEFAULT_NAME = 'main';
 
@@ -244,6 +281,81 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
+   * Runs `work` in a transaction: its queries (`tx.execute`) are committed when it ends, rolled back
+   * when it throws, which `transaction` throws again. Measured as `transaction`.
+   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * mapped from the library's error.
+   * @throws {DeveloperError} `leyyo.graphdb.no-transactions` for a database without them.
+   */
+  transaction<T>(
+    work: (tx: GraphTransaction) => Promise<T>,
+    options: GraphTransactionOptions = {},
+  ): Promise<T> {
+    return this._measureOperation('transaction', async () => {
+      const native = this._native;
+      if (native === undefined) {
+        throw new GraphUnavailableError({ database: this.name, op: 'transaction' });
+      }
+      if (this.begin === undefined) {
+        throw new DeveloperError(
+          'leyyo.graphdb.no-transactions',
+          `${this.tech} (${this.name}) runs no transactions`,
+          {
+            database: this.name,
+            tech: this.tech,
+            hint: 'The database, or the way the driver talks to it, has no transaction that spans several queries.',
+            fix: 'Run the queries one by one with execute, or write them as one query; use a database with transactions when they must be all or nothing.',
+          },
+        );
+      }
+      let tx: GraphNativeTransaction;
+      try {
+        tx = await this.begin(native, options);
+      } catch (e) {
+        throw this.mapError(e, 'transaction');
+      }
+      let isOpen = true;
+      const facade: GraphTransaction = {
+        execute: async <R>(query: string, params?: GraphParams): Promise<GraphResult<R>> => {
+          if (!isOpen) {
+            throw new DeveloperError(
+              'leyyo.graphdb.transaction-ended',
+              `A query ran after the transaction of ${this.name} ended`,
+              {
+                database: this.name,
+                hint: 'A transaction ends when its work ends: it is committed or rolled back then, and runs nothing more.',
+                fix: 'Await every tx.execute inside the work of transaction(...), and never keep tx for later.',
+              },
+            );
+          }
+          try {
+            return { rows: await tx.run<R>(query, params) };
+          } catch (e) {
+            throw this.mapError(e, 'transaction');
+          }
+        },
+      };
+      let result: T;
+      try {
+        result = await work(facade);
+      } catch (e) {
+        isOpen = false;
+        // The work's error is what the caller hears; a failed rollback only ends the transaction.
+        await tx.rollback().catch(() => undefined);
+        throw this.mapError(e, 'transaction');
+      }
+      isOpen = false;
+      try {
+        await tx.commit();
+      } catch (e) {
+        await tx.rollback().catch(() => undefined);
+        throw this.mapError(e, 'transaction');
+      }
+      return result;
+    });
+  }
+
+  /**
    * The health check of the database: runs `pingQuery`, measured as `ping`, not as `execute`.
    * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
    * mapped from the library's error.
@@ -290,6 +402,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   protected abstract run<R>(native: N, query: string, params?: GraphParams): Promise<R[]>;
   /** The error class of a library error; `undefined` for `GraphDatabaseError`. */
   protected abstract errorClassOf(e: unknown): GraphErrorClass | undefined;
+
+  /** Begins a transaction of the library; only a driver whose database has them gives it. */
+  protected begin?(native: N, options: GraphTransactionOptions): Promise<GraphNativeTransaction>;
 
   /** Runs one query: the work of `execute` and `ping`. */
   private async _runQuery<R>(

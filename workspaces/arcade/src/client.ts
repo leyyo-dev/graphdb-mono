@@ -20,6 +20,8 @@ export interface ArcadeCallOptions {
   readonly language?: ArcadeLanguage;
   /** The operation an error names; the method's name when missing. */
   readonly op?: string;
+  /** The session of a transaction (`begin`); every call of the transaction carries it. */
+  readonly session?: string;
 }
 
 /** What `ArcadeClient` needs. */
@@ -90,6 +92,37 @@ export class ArcadeClient {
     return this._post<R>('query', query, params, options);
   }
 
+  /**
+   * Begins a transaction and gives its session; the commands that carry it (`{ session }`) run in
+   * it until `commit` or `rollback`.
+   * @throws {GraphUnavailableError} and the other error classes of `@leyyo/graphdb`.
+   */
+  async begin(): Promise<string> {
+    const { response } = await this._exchange(this._url('begin'), '', 'transaction', undefined);
+    const session = response.headers.get('arcadedb-session-id');
+    if (session === null) {
+      throw this._options.mapError(
+        { status: 500, error: 'ArcadeDB began a transaction without a session id' },
+        'transaction',
+      );
+    }
+    return session;
+  }
+
+  /** Commits the transaction of a session. */
+  async commit(session: string): Promise<void> {
+    await this._exchange(this._url('commit'), '', 'transaction', session);
+  }
+
+  /** Rolls the transaction of a session back. */
+  async rollback(session: string): Promise<void> {
+    await this._exchange(this._url('rollback'), '', 'transaction', session);
+  }
+
+  private _url(endpoint: string): string {
+    return `${this.url}/api/v1/${endpoint}/${encodeURIComponent(this.database)}`;
+  }
+
   /** Sends a command or a query to the database. */
   private async _post<R>(
     endpoint: 'command' | 'query',
@@ -102,17 +135,23 @@ export class ArcadeClient {
       command,
       ...(params === undefined ? {} : { params }),
     });
-    const answer = await this._send(
-      `${this.url}/api/v1/${endpoint}/${encodeURIComponent(this.database)}`,
+    const { json: answer } = await this._exchange(
+      this._url(endpoint),
       body,
       options.op ?? endpoint,
+      options.session,
     );
     const result = (answer as { result?: unknown }).result;
     return Array.isArray(result) ? (result as R[]) : result === undefined ? [] : [result as R];
   }
 
   /** Sends one request and reads its JSON, throwing a mapped error for a failure. */
-  private async _send(url: string, body: string, op: string): Promise<unknown> {
+  private async _exchange(
+    url: string,
+    body: string,
+    op: string,
+    session: string | undefined,
+  ): Promise<{ readonly json: unknown; readonly response: Response }> {
     let response: Response;
     try {
       response = await fetch(url, {
@@ -120,6 +159,7 @@ export class ArcadeClient {
         headers: {
           'content-type': 'application/json',
           ...(this._authorization === undefined ? {} : { authorization: this._authorization }),
+          ...(session === undefined ? {} : { 'arcadedb-session-id': session }),
         },
         body,
         ...(this._options.timeoutMs === undefined
@@ -146,6 +186,6 @@ export class ArcadeClient {
       };
       throw this._options.mapError(failure, op);
     }
-    return json;
+    return { json, response };
   }
 }

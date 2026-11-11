@@ -25,7 +25,7 @@ export interface MetricFactory {
 }
 
 /** An operation of a graph connection that is measured. */
-export type GraphOperation = 'connect' | 'execute' | 'ping';
+export type GraphOperation = 'connect' | 'execute' | 'ping' | 'transaction';
 
 /**
  * How an operation ended; `conflict` for a `GraphConflictError` or a `GraphConstraintError` (409),

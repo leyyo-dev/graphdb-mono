@@ -3,16 +3,17 @@
 - [1][acc] **Neptune on a real cluster** (postponed by the user, 2026-11-07):
   `@leyyo/graphdb-neptune` is tested only against a fake server; run `graphSuite` with
   `GRAPHDB_NEPTUNE_URL` (and `GRAPHDB_NEPTUNE_REGION` for IAM) once a cluster is at hand.
-- [2][mid] **Transactions**: `database.transaction(async (tx) => ...)` with `tx.execute`, committed
-  or rolled back as a whole. Until then through `native` (Neo4j sessions, ArangoDB stream
-  transactions, Dgraph `newTxn()`, ArcadeDB `/begin`, Gremlin sessions).
+- [2][mid] **Gremlin transactions**: sessions (a `Client` with a session id, `g.tx().commit()` /
+  `rollback()`) on a graph that has transactions (JanusGraph, Neptune Gremlin); TinkerGraph, the
+  local server, has none, so it waits for one to test on. `transaction` of the other drivers is
+  done (2026-11-11); Dgraph follows [5].
 - [3][acc] **Neptune Gremlin with IAM**: `@leyyo/graphdb-gremlin` connects to Neptune without IAM
   today; a signer of the WebSocket handshake (SigV4 headers, refreshed on reconnect) would add it,
   in `@leyyo/graphdb-neptune` on top of the Gremlin driver.
 - [4][nth] **Neptune over Bolt**: openCypher over Bolt with a SigV4 auth token, if HTTPS is ever
   too slow; it would make the Neptune driver depend on `@leyyo/graphdb-neo4j`.
 - [5][low] **Dgraph writes in `execute`**: an upsert block run and committed by `execute`; today
-  mutations go through `native` (`design.md` section 11).
+  mutations go through `native` (`design.md` section 11). Then `transaction` with `newTxn()`.
 - [6][low] **Streams**: large answers as a stream (Neo4j `session.run` as a stream, ArangoDB
   batches, Gremlin `client.stream`).
 - [7][nth] **More databases**: JanusGraph and Cosmos DB need nothing of their own (Gremlin);

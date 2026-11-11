@@ -45,6 +45,7 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
       },
       wrong: 'MATC (n) RETURN n',
       hasConstraints: true,
+      transaction: () => ({}),
     },
   });
 });

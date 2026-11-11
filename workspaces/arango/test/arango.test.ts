@@ -50,6 +50,8 @@ describe.skipIf(url === undefined)('[2] ArangoDB server', () => {
       },
       wrong: 'FOR d IN RETURN d',
       hasConstraints: true,
+      // ArangoDB declares the collections a transaction writes; the scope is the collection.
+      transaction: (scope) => ({ write: [scope] }),
     },
   });
 });

@@ -66,6 +66,22 @@ Errors: `GraphUnavailableError` and `GraphAuthenticationError` (503), `GraphCons
 `GraphConflictError` (409), `GraphQueryError` and `GraphDatabaseError` for anything else. The
 original error is the cause.
 
+## Transactions
+
+```ts
+const total = await graphs.get('main').transaction(async (tx) => {
+  await tx.execute('CREATE (:Order { id: $id })', { id: 7 });
+  await tx.execute('MATCH (o:Order { id: $id }) SET o.paid = true', { id: 7 });
+  return 7;
+});
+```
+
+The queries of `tx.execute` are committed when the work ends, rolled back when it throws; the
+error comes out mapped like the errors of `execute`. ArangoDB names the collections it writes
+(`transaction(work, { write: ['orders'] })`). Neo4j, Memgraph, ArangoDB and ArcadeDB have them;
+Dgraph, Gremlin and Neptune refuse with `leyyo.graphdb.no-transactions` (see `docs/design.md`
+section 7).
+
 ## Hooks
 
 The application attaches hooks that are told when a connection opens and closes (`docs/hooks.md`
@@ -179,16 +195,18 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                            | Message                                                |
-| ------------------------------- | ------------------------------------------------------ |
-| `leyyo.graphdb.attached`        | This graph setup is already attached; create a new one |
-| `leyyo.graphdb.duplicate-name`  | A graph connection of this name is already attached    |
-| `leyyo.graphdb.invalid-name`    | A graph connection name is kebab-case                  |
-| `leyyo.graphdb.missing-options` | A graph setup needs .configure(...) before .attach()   |
-| `leyyo.graphdb.not-found`       | No graph connection of this name                       |
-| `leyyo.graphdb.not-open`        | The native client exists once the connection is open   |
-| `leyyo.graphdb.repeated-option` | .${method}() can be called once on a graph setup       |
-| `leyyo.graphdb.wrong-class`     | The graph connection of this name is of another class  |
+| Code                              | Message                                                |
+| --------------------------------- | ------------------------------------------------------ |
+| `leyyo.graphdb.attached`          | This graph setup is already attached; create a new one |
+| `leyyo.graphdb.duplicate-name`    | A graph connection of this name is already attached    |
+| `leyyo.graphdb.invalid-name`      | A graph connection name is kebab-case                  |
+| `leyyo.graphdb.missing-options`   | A graph setup needs .configure(...) before .attach()   |
+| `leyyo.graphdb.not-found`         | No graph connection of this name                       |
+| `leyyo.graphdb.not-open`          | The native client exists once the connection is open   |
+| `leyyo.graphdb.no-transactions`   | This database runs no transactions                     |
+| `leyyo.graphdb.transaction-ended` | A query ran after its transaction ended                |
+| `leyyo.graphdb.repeated-option`   | .${method}() can be called once on a graph setup       |
+| `leyyo.graphdb.wrong-class`       | The graph connection of this name is of another class  |
 
 ## Literals
 

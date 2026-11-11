@@ -8,6 +8,7 @@ import {
   GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
+  type GraphNativeTransaction,
   type GraphdbServerOptions,
   type GraphdbSettings,
   type GraphParams,
@@ -123,6 +124,45 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     } finally {
       await session.close();
     }
+  }
+
+  /** A transaction of a session of its own, closed when it is committed or rolled back. */
+  protected override async begin(native: Driver): Promise<GraphNativeTransaction> {
+    const { database, queryTimeoutMs } = this.resolved();
+    const session = native.session({
+      defaultAccessMode: neo4j.session.WRITE,
+      ...(database === undefined ? {} : { database }),
+    });
+    let tx;
+    try {
+      tx = await session.beginTransaction(
+        queryTimeoutMs === undefined ? undefined : { timeout: queryTimeoutMs },
+      );
+    } catch (e) {
+      await session.close();
+      throw e;
+    }
+    const open = tx;
+    return {
+      run: async <R>(query: string, params?: GraphParams): Promise<R[]> =>
+        (await open.run(query, params ?? {})).records.map((r) => r.toObject() as R),
+      commit: async () => {
+        try {
+          await open.commit();
+        } finally {
+          await session.close();
+        }
+      },
+      rollback: async () => {
+        try {
+          if (open.isOpen()) {
+            await open.rollback();
+          }
+        } finally {
+          await session.close();
+        }
+      },
+    };
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {

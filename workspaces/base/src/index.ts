@@ -6,8 +6,12 @@ export {
   GraphdbBase,
   type GraphdbBaseLeyyo,
   type GraphdbSettings,
+  type GraphExecutor,
+  type GraphNativeTransaction,
   type GraphParams,
   type GraphResult,
+  type GraphTransaction,
+  type GraphTransactionOptions,
 } from './base.ts';
 export { GraphdbPoolConfig, GraphdbServerConfig } from './config/server-config.dto.ts';
 export type { GraphdbPoolOptions, GraphdbServerOptions } from './server.ts';

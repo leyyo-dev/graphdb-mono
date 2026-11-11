@@ -5,7 +5,7 @@ import {
   GraphHost,
   GraphQueryError,
   graphs,
-  type GraphdbBase,
+  type GraphExecutor,
 } from '@leyyo/graphdb';
 import {
   graphSuite,
@@ -16,7 +16,7 @@ import {
 } from '@leyyo/graphdb/testing';
 
 /** The graph of a connection. */
-const graphOf = (db: GraphdbBase): MemoryGraph => (db as GraphdbMemory).native;
+const graphOf = (db: GraphExecutor): MemoryGraph => (db as GraphdbMemory).native;
 
 graphSuite(6, {
   attach: (name) => GraphdbMemory.create(name).configure({}).attach(),
@@ -48,6 +48,8 @@ graphSuite(6, {
       return Promise.resolve();
     },
     hasConstraints: true,
+    // The memory graph runs no query language, so no transaction either.
+    transaction: false,
   },
 });
 

@@ -7,7 +7,7 @@ import {
   GraphQueryError,
   GraphUnavailableError,
   graphs,
-  type GraphdbBase,
+  type GraphExecutor,
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
 import { dgraph, GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
@@ -19,10 +19,10 @@ const server = graphServerOf('GRAPHDB_DGRAPH');
 const url = server?.url;
 
 /** The client of a connection. */
-const clientOf = (db: GraphdbBase) => (db as GraphdbDgraph).native;
+const clientOf = (db: GraphExecutor) => (db as GraphdbDgraph).native;
 
 /** Runs a mutation in a transaction of its own, the errors mapped. */
-async function mutate(db: GraphdbBase, query: string, nquads: string): Promise<void> {
+async function mutate(db: GraphExecutor, query: string, nquads: string): Promise<void> {
   const mutation = new dgraph.Mutation();
   mutation.setSetNquads(nquads);
   const request = new dgraph.Request();
@@ -32,7 +32,7 @@ async function mutate(db: GraphdbBase, query: string, nquads: string): Promise<v
   try {
     await clientOf(db).newTxn().doRequest(request);
   } catch (e) {
-    throw db.mapError(e, 'mutate');
+    throw (db as GraphdbDgraph).mapError(e, 'mutate');
   }
 }
 
@@ -80,6 +80,8 @@ describe.skipIf(url === undefined)('[2] Dgraph server', () => {
       },
       wrong: '{ q(func: ) { uid }',
       hasConstraints: true,
+      // execute runs only queries (writes go through native, todo [5]), so no transactions yet.
+      transaction: false,
     },
   });
 
