@@ -23,3 +23,14 @@
   and every graph driver runs (Memgraph, Neo4j, Neptune, Gremlin, ArangoDB, Dgraph), compiling the
   queries per driver. Until then a project that queries a graph picks one query language (the
   openCypher family) and its graph drivers are fixed; with it, the others become options.
+  - Its commands, named like the repository of `@leyyo/entity` (`get` throws, `find` returns
+    `undefined`): nodes `insertNode`, `upsertNode`, `getNode` / `findNode`, `updateNode` (set and
+    unset properties), `removeNode` (with its edges), `listNodes(label, where, { limit, offset })`;
+    edges `link`, `upsertLink`, `unlink`, `hasLink`, `linksOf(node, { type, direction })`,
+    `listLinks(type, where, { limit, offset })`; walks `reachable(from, { types, direction,
+maxDepth, where })`, `hasPath(from, to, { types, maxDepth })`, `ancestors` / `descendants`,
+    `wouldCycle(from, type, to)`; `match(pattern)` (hops with a type, a direction, a repeat range
+    and an edge filter, returning chosen node and edge fields); `count`, `batch(ops)` in one
+    transaction, and `run(query)` as the escape hatch.
+  - Edge properties are filterable in every walk (an owner, an expiry), since products scope
+    their graphs by them.
