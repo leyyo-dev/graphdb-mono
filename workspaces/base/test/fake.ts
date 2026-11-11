@@ -3,6 +3,7 @@ import {
   GraphConstraintError,
   GraphdbBase,
   GraphdbSetup,
+  GraphUnavailableError,
   type GraphdbServerOptions,
   type GraphdbSettings,
   type GraphErrorClass,
@@ -18,10 +19,14 @@ export interface FakeClient {
 
 /** An error of the fake library, with the kind the fake maps it by. */
 export class FakeLibraryError extends Error {
-  readonly kind: 'constraint' | 'conflict' | 'other';
+  readonly kind: 'constraint' | 'conflict' | 'unavailable' | 'other';
   readonly constraint: string | undefined;
 
-  constructor(kind: 'constraint' | 'conflict' | 'other', message = '', constraint?: string) {
+  constructor(
+    kind: 'constraint' | 'conflict' | 'unavailable' | 'other',
+    message = '',
+    constraint?: string,
+  ) {
     super(message);
     this.kind = kind;
     this.constraint = constraint;
@@ -80,7 +85,9 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
       ? GraphConstraintError
       : e.kind === 'conflict'
         ? GraphConflictError
-        : undefined;
+        : e.kind === 'unavailable'
+          ? GraphUnavailableError
+          : undefined;
   }
 
   protected override constraintOf(e: unknown): string | undefined {

@@ -1,4 +1,12 @@
-import { Injectable, OnBootstrap, OnShutdown, packageGuard } from '@leyyo/core';
+import {
+  connections,
+  Injectable,
+  type Connection,
+  OnBootstrap,
+  OnShutdown,
+  packageGuard,
+} from '@leyyo/core';
+import { GraphUnavailableError } from './errors.ts';
 import { graphdbMetrics } from './metrics.ts';
 import { graphs, type GraphPoolImpl } from './pool.ts';
 
@@ -16,17 +24,31 @@ const checked = new Set<string>();
  */
 @Injectable()
 export class GraphHost {
-  /** Attaches the setups left without `.attach()` and opens every connection; one that fails stops the start. */
+  /**
+   * Attaches the setups left without `.attach()` and opens every connection; a required one that
+   * fails stops the start, an optional one (`.optional()`) is tried again in the background.
+   */
   @OnBootstrap()
   async connect(): Promise<void> {
     databasePool.verify();
-    await Promise.all(databasePool.list().map((d) => d.connect()));
+    await Promise.all(
+      databasePool.list().map((d) =>
+        connections.open({
+          area: 'graphdb',
+          name: d.name,
+          open: () => d.connect(),
+          probe: () => (d.isConnected ? d.ping() : d.connect()),
+          unavailable: () => new GraphUnavailableError({ database: d.name, op: 'down' }),
+        }),
+      ),
+    );
     await this._attachInfra();
   }
 
   /** Closes every connection; one that fails to close does not keep the others open. */
   @OnShutdown()
   async close(): Promise<void> {
+    connections.stop('graphdb');
     await Promise.allSettled(databasePool.list().map((d) => d.close()));
   }
 
@@ -44,9 +66,20 @@ export class GraphHost {
     for (const connection of databasePool.list()) {
       const name = `graphdb-${connection.name}`;
       if (!checked.has(name)) {
-        infra.health.register({ name, critical: false, check: () => connection.ping() });
+        infra.health.register({
+          name,
+          critical: false,
+          ...this._connectionOf(connection.name),
+          check: () => connection.ping(),
+        });
         checked.add(name);
       }
     }
+  }
+
+  /** The state of a connection for its health check, once it was opened. */
+  private _connectionOf(name: string): { connection?: Connection } {
+    const connection = connections.find('graphdb', name);
+    return connection === undefined ? {} : { connection };
   }
 }

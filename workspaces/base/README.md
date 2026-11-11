@@ -117,6 +117,21 @@ A hook is attached at three levels (`docs/hooks.md` of leyyo/common-mono, sectio
 - A default attached with `override: true` takes the events also of connections with hooks of
   their own, and their own hooks are skipped then.
 
+## Optional connections
+
+Every connection is required: one that cannot open at bootstrap stops the start. A connection
+the application can run without says so where it is defined:
+
+```ts
+GraphdbNeo4j.named('recommendations').configure(RECOMMENDATIONS_CONFIG).optional();
+```
+
+When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
+in the background; its operations fail at once with `GraphUnavailableError` until it is back,
+logged once too. An operation that fails with `GraphUnavailableError` marks it down the same way.
+Its health check shows `required: false`, and `usedBy` lists the classes that inject it
+(`@InjectGraph`).
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `GraphHost` gives every connection a

@@ -1,5 +1,6 @@
 import {
   BaseError,
+  connections,
   DeveloperError,
   sourceHookTool,
   type HookSet,
@@ -429,12 +430,20 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * graph labels.
    */
   private async _measureOperation<T>(op: GraphOperation, work: () => Promise<T>): Promise<T> {
+    // The state of an optional connection: down, its operations fail at once (not the ping, which
+    // tells whether it is back, nor the open of the host).
+    const connection = op === 'connect' ? undefined : connections.find('graphdb', this.name);
+    if (op !== 'ping') {
+      connection?.assertUp();
+    }
     const startedAt = performance.now();
     try {
       const result = await work();
       graphdbMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      connection?.report();
       return result;
     } catch (e) {
+      connection?.report(e);
       const result =
         e instanceof GraphConflictError || e instanceof GraphConstraintError ? 'conflict' : 'error';
       graphdbMetrics.measured(this.name, op, result, (performance.now() - startedAt) / 1000);

@@ -1,4 +1,4 @@
-import { builtin, registry } from '@leyyo/core';
+import { builtin, connections, registry } from '@leyyo/core';
 import type { GraphdbBase } from './base.ts';
 import { graphs, type GraphdbBaseClass } from './pool.ts';
 
@@ -15,7 +15,12 @@ const injectGraphDef = builtin('leyyo.graphdb.InjectGraph', () =>
     category: 'di',
     tags: ['graphdb'],
     replace: ({ cls, name }) => ({
-      get: (): GraphdbBase => (cls === undefined ? graphs.get(name) : graphs.get(cls, name)),
+      get(this: object): GraphdbBase {
+        const database = cls === undefined ? graphs.get(name) : graphs.get(cls, name);
+        // The class that injects it uses it (`usedBy` of /infra/ready).
+        connections.find('graphdb', database.name)?.use(this.constructor.name);
+        return database;
+      },
     }),
   }),
 );

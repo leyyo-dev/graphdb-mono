@@ -7,6 +7,7 @@ import {
   type ConfigRef,
   type HookTransport,
   type TransportHookOptions,
+  connections,
 } from '@leyyo/core';
 import { GRAPHDB_DEFAULT_NAME, type GraphdbBase, type GraphdbSettings } from './base.ts';
 import type { GraphdbHook } from './hooks.ts';
@@ -59,6 +60,7 @@ export class GraphdbSetup<
   private _native: { readonly value: L } | undefined;
   private _hooks: HookSet<GraphdbHook> | undefined;
   private _isUsed = false;
+  private _isOptional = false;
   private _leyyo: GraphdbSetupLeyyo<D> | undefined;
 
   /**
@@ -105,6 +107,20 @@ export class GraphdbSetup<
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Makes the connection optional: the application starts without it. When it cannot open, it is
+   * logged once as down and tried again in the background; its operations fail at once with
+   * `GraphUnavailableError` until it is back. Every connection is required otherwise.
+   * @throws {DeveloperError} `leyyo.graphdb.repeated-option`, `leyyo.graphdb.attached`.
+   */
+  optional(): this {
+    this._assertOpen();
+    this._assertOnce(this._isOptional ? true : undefined, 'optional');
+    this._isOptional = true;
+    connections.markOptional('graphdb', this._name);
     return this;
   }
 
