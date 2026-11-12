@@ -55,8 +55,51 @@ describe.skipIf(url === undefined)('[2] Gremlin server', () => {
       },
       wrong: 'g.V(.count()',
       hasConstraints: true,
-      // TinkerGraph, the local server, has no transactions; sessions wait for a graph that has them.
+      // TinkerGraph (my-gremlin) has no transactions: transaction refuses with a developer error.
       transaction: false,
+    },
+  });
+});
+
+// A graph with transactions: GRAPHDB_GREMLIN_TX_URL (my-gremlin-tx, TinkerTransactionGraph).
+const txServer = graphServerOf('GRAPHDB_GREMLIN_TX');
+
+describe.skipIf(txServer?.url === undefined)('[4] Gremlin server with transactions', () => {
+  graphSuite(4, {
+    attach: (name) =>
+      GraphdbGremlin.create(name)
+        .configure(txServer ?? { url: '' })
+        .attach(),
+    dialect: {
+      cleanup: async (db, scope) => {
+        await db.execute('g.V().hasLabel(lbl).drop()', { lbl: scope });
+      },
+      insert: async (db, scope, row) => {
+        await db.execute(
+          "g.addV(lbl).property(T.id, vid).property('rid', rid).property('name', nm)",
+          { lbl: scope, vid: vertexId(scope, row.id), rid: row.id, nm: row.name },
+        );
+      },
+      selectAll: async (db, scope) =>
+        (
+          await db.execute<Map<string, unknown>>(
+            "g.V().hasLabel(lbl).order().by('rid').project('id', 'name').by('rid').by('name')",
+            { lbl: scope },
+          )
+        ).rows.map((r): GraphSuiteRow => ({
+          id: r.get('id') as number,
+          name: r.get('name') as string,
+        })),
+      rename: async (db, scope, row) => {
+        await db.execute("g.V().hasLabel(lbl).has('rid', rid).property(single, 'name', nm)", {
+          lbl: scope,
+          rid: row.id,
+          nm: row.name,
+        });
+      },
+      wrong: 'g.V(.count()',
+      hasConstraints: true,
+      transaction: () => ({}),
     },
   });
 });
@@ -98,5 +141,33 @@ describe('[3.1] error mapping', () => {
     const db = GraphdbGremlin.create().configure({ url: 'ws://127.0.0.1:1/gremlin' }).attach();
     await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
     expect(db.isConnected).toBe(false);
+  });
+});
+
+describe.skipIf(txServer?.url === undefined)('[5.1] sessions', () => {
+  afterEach(() => {
+    graphs.$testReset();
+  });
+
+  it('[5.1.1] a write of a transaction is seen inside it, outside only once committed', async () => {
+    const db = GraphdbGremlin.create('gremlin-tx-isolation')
+      .configure(txServer ?? { url: '' })
+      .attach();
+    await db.connect();
+    const label = `iso${String(Date.now())}`;
+    const count = async (executor: Pick<typeof db, 'execute'>): Promise<number> =>
+      Number(
+        (await executor.execute<number>('g.V().hasLabel(lbl).count()', { lbl: label })).rows[0],
+      );
+    try {
+      await db.transaction(async (tx) => {
+        await tx.execute('g.addV(lbl)', { lbl: label });
+        expect(await count(tx)).toBe(1);
+        expect(await count(db)).toBe(0);
+      });
+      expect(await count(db)).toBe(1);
+    } finally {
+      await db.execute('g.V().hasLabel(lbl).drop()', { lbl: label });
+    }
   });
 });

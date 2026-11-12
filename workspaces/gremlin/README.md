@@ -61,6 +61,13 @@ result set as gremlin gives them (a `Map` for `valueMap()` and `project()`). `na
 WebSocket connection, so `pool` and `connectTimeoutMs` are not used. Neptune's IAM signing of the
 WebSocket handshake is not there yet (`docs/todo.md`).
 
+`transaction(work)` runs the work in a session of its own (a second `Client` with a session id):
+its scripts share one transaction of the graph, ended with `g.tx().commit()` or
+`g.tx().rollback()`, and the session is closed. It needs a graph with transactions (JanusGraph,
+Neptune, TinkerTransactionGraph); on one without (the plain TinkerGraph, asked once per connection
+with `graph.features().graph().supportsTransactions()`) it refuses with
+`leyyo.graphdb.no-transactions`.
+
 <!-- lists:start -->
 
 ## Environment variables

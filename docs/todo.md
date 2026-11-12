@@ -3,10 +3,6 @@
 - [1][acc] **Neptune on a real cluster** (postponed by the user, 2026-11-07):
   `@leyyo/graphdb-neptune` is tested only against a fake server; run `graphSuite` with
   `GRAPHDB_NEPTUNE_URL` (and `GRAPHDB_NEPTUNE_REGION` for IAM) once a cluster is at hand.
-- [2][mid] **Gremlin transactions**: sessions (a `Client` with a session id, `g.tx().commit()` /
-  `rollback()`) on a graph that has transactions (JanusGraph, Neptune Gremlin); TinkerGraph, the
-  local server, has none, so it waits for one to test on. `transaction` of the other drivers is
-  done (2026-11-11); Dgraph follows [5].
 - [3][acc] **Neptune Gremlin with IAM**: `@leyyo/graphdb-gremlin` connects to Neptune without IAM
   today; a signer of the WebSocket handshake (SigV4 headers, refreshed on reconnect) would add it,
   in `@leyyo/graphdb-neptune` on top of the Gremlin driver.

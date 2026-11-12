@@ -78,8 +78,9 @@ const total = await graphs.get('main').transaction(async (tx) => {
 
 The queries of `tx.execute` are committed when the work ends, rolled back when it throws; the
 error comes out mapped like the errors of `execute`. ArangoDB names the collections it writes
-(`transaction(work, { write: ['orders'] })`). Neo4j, Memgraph, ArangoDB and ArcadeDB have them;
-Dgraph, Gremlin and Neptune refuse with `leyyo.graphdb.no-transactions` (see `docs/design.md`
+(`transaction(work, { write: ['orders'] })`). Neo4j, Memgraph, ArangoDB and ArcadeDB have them,
+Gremlin on a graph that has them (a session of its own); Dgraph, Neptune and a Gremlin graph
+without them (TinkerGraph) refuse with `leyyo.graphdb.no-transactions` (see `docs/design.md`
 section 7).
 
 ## Hooks

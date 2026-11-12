@@ -65,7 +65,8 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
   let db: GraphdbBase;
 
   beforeAll(async () => {
-    db = target.attach(`suite-${suffix}`);
+    // The file number keeps two suites of one file apart when they start in the same millisecond.
+    db = target.attach(`suite-${n}-${suffix}`);
     await db.connect();
     await dialect.prepare?.(db, scope);
   });
@@ -184,7 +185,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     });
 
     it(`[${n}.3.2] a closed connection runs nothing and has no native client`, async () => {
-      const other = target.attach(`suite-${suffix}-closed`);
+      const other = target.attach(`suite-${n}-${suffix}-closed`);
       await other.connect();
       await other.close();
       expect(other.isConnected).toBe(false);

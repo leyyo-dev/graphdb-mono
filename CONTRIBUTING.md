@@ -68,15 +68,16 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `_DATABASE`) and is skipped otherwise; each also has tests without a server (error mapping, a
   fake HTTP server for ArcadeDB and Neptune). Their values are in the "Env" blocks of the Docker
   catalog:
-  | Keys                                                         | Local container |
-  | ------------------------------------------------------------ | --------------- |
-  | `GRAPHDB_NEO4J_URL`, `_USER`, `_PASSWORD`, `_DATABASE`       | `my-neo4j`      |
-  | `GRAPHDB_MEMGRAPH_URL`, `_USER`, `_PASSWORD`                 | `my-memgraph`   |
-  | `GRAPHDB_DGRAPH_URL`                                         | `my-dgraph`     |
-  | `GRAPHDB_ARANGO_URL`, `_USER`, `_PASSWORD`, `_DATABASE`      | `my-arangodb`   |
-  | `GRAPHDB_ARCADE_URL`, `_USER`, `_PASSWORD`, `_DATABASE`      | `my-arcadedb`   |
-  | `GRAPHDB_GREMLIN_URL` (TinkerGraph)                          | `my-gremlin`    |
-  | `GRAPHDB_NEPTUNE_URL`, with `GRAPHDB_NEPTUNE_REGION` for IAM | none            |
+  | Keys                                                            | Local container |
+  | --------------------------------------------------------------- | --------------- |
+  | `GRAPHDB_NEO4J_URL`, `_USER`, `_PASSWORD`, `_DATABASE`          | `my-neo4j`      |
+  | `GRAPHDB_MEMGRAPH_URL`, `_USER`, `_PASSWORD`                    | `my-memgraph`   |
+  | `GRAPHDB_DGRAPH_URL`                                            | `my-dgraph`     |
+  | `GRAPHDB_ARANGO_URL`, `_USER`, `_PASSWORD`, `_DATABASE`         | `my-arangodb`   |
+  | `GRAPHDB_ARCADE_URL`, `_USER`, `_PASSWORD`, `_DATABASE`         | `my-arcadedb`   |
+  | `GRAPHDB_GREMLIN_URL` (TinkerGraph)                             | `my-gremlin`    |
+  | `GRAPHDB_GREMLIN_TX_URL` (TinkerTransactionGraph, transactions) | `my-gremlin-tx` |
+  | `GRAPHDB_NEPTUNE_URL`, with `GRAPHDB_NEPTUNE_REGION` for IAM    | none            |
 - The suite works in a scope of its own (a label, a collection, predicates), so a shared server is
   fine. ArcadeDB needs its database first:
   `JAVA_OPTS="-Darcadedb.server.rootPassword=... -Darcadedb.server.defaultDatabases=kg[root]"`.

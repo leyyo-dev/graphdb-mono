@@ -1,4 +1,5 @@
-import { logger, type HookSet } from '@leyyo/core';
+import { randomUUID } from 'node:crypto';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -8,6 +9,7 @@ import {
   GraphdbSetup,
   GraphUnavailableError,
   type GraphErrorClass,
+  type GraphNativeTransaction,
   type GraphParams,
   type GraphdbSettings,
   type GraphdbHook,
@@ -85,11 +87,14 @@ const NETWORK_CODES = new Set([
  * `GRAPHDB_GREMLIN_*`, `.configure({ url: 'ws://db:8182/gremlin' })` takes the options.
  * `execute` submits a Gremlin script with its parameters as bindings; the rows are the items of
  * the result set, as gremlin gives them (a `Map` for `valueMap()` and `project()`). The client
- * has one WebSocket connection, so `pool` and `connectTimeoutMs` are not used.
+ * has one WebSocket connection, so `pool` and `connectTimeoutMs` are not used. A `transaction`
+ * runs in a session of its own on a graph that has them (see `begin`).
  */
 export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOptions> {
   protected readonly pingQuery: string = 'g.inject(1)';
   private readonly _library: GremlinClientOptions;
+  /** Whether the graph has transactions, asked once per client (`supportsTransactions`). */
+  private readonly _hasTransactions = new WeakMap<GremlinClient, Promise<boolean>>();
 
   /** The setup of a Gremlin database. */
   static create(name?: string): GraphdbGremlinSetup {
@@ -137,6 +142,53 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     return result.toArray() as R[];
   }
 
+  /**
+   * A transaction in a session of its own: a second client with a session id, whose scripts share
+   * one transaction of the graph until `g.tx().commit()` or `g.tx().rollback()`; the session is
+   * closed then. A graph without transactions (TinkerGraph; asked once with
+   * `graph.features().graph().supportsTransactions()`) refuses it; a server that does not answer
+   * that question (Neptune runs no script on `graph`) is taken to have them.
+   * @throws {DeveloperError} `leyyo.graphdb.no-transactions`.
+   */
+  protected override async begin(native: GremlinClient): Promise<GraphNativeTransaction> {
+    if (!(await this._transactional(native))) {
+      throw new DeveloperError(
+        'leyyo.graphdb.no-transactions',
+        `The graph of ${this.name} (gremlin) has no transactions`,
+        {
+          database: this.name,
+          tech: this.tech,
+          hint: 'A Gremlin transaction needs a graph that has them (JanusGraph, Neptune, TinkerTransactionGraph); the plain TinkerGraph answers supportsTransactions() with false.',
+          fix: 'Run the queries one by one with execute, or serve a graph with transactions (conf/gremlin-server-transaction.yaml of Gremlin Server for TinkerTransactionGraph).',
+        },
+      );
+    }
+    const options = this.resolved();
+    const session = new gremlin.driver.Client(options.url, {
+      ...this._optionsOf(options, this._library),
+      session: randomUUID(),
+    });
+    await session.open();
+    let isClosed = false;
+    const end = async (script: string): Promise<void> => {
+      if (isClosed) {
+        return;
+      }
+      try {
+        await session.submit(script);
+      } finally {
+        isClosed = true;
+        await session.close().catch(() => undefined);
+      }
+    };
+    return {
+      run: <R>(query: string, params?: GraphParams): Promise<R[]> =>
+        this.run<R>(session, query, params),
+      commit: () => end('g.tx().commit()'),
+      rollback: () => end('g.tx().rollback()'),
+    };
+  }
+
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {
     if (!(e instanceof Error)) {
       return undefined;
@@ -153,6 +205,19 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
       return GraphUnavailableError;
     }
     return byMessage;
+  }
+
+  /** Whether the graph of the client has transactions; asked once, a refusal taken as yes. */
+  private _transactional(native: GremlinClient): Promise<boolean> {
+    let known = this._hasTransactions.get(native);
+    if (known === undefined) {
+      known = native
+        .submit('graph.features().graph().supportsTransactions()')
+        .then((result) => (result as gremlin.driver.ResultSet).first() !== false)
+        .catch(() => true);
+      this._hasTransactions.set(native, known);
+    }
+    return known;
   }
 
   /** The client options: `.gremlin(...)` with the options of `.graph(...)` over it. */
