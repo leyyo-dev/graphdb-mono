@@ -6,6 +6,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
   type GraphParams,
@@ -40,9 +41,9 @@ const CODES: Readonly<Record<string, GraphErrorClass>> = {
   MissingParameterException: GraphQueryError,
   InvalidArgumentException: GraphQueryError,
   UnsupportedOperationException: GraphQueryError,
-  TimeLimitExceededException: GraphUnavailableError,
-  ThrottlingException: GraphUnavailableError,
-  TooManyRequestsException: GraphUnavailableError,
+  TimeLimitExceededException: GraphTimeoutError,
+  ThrottlingException: GraphTimeoutError,
+  TooManyRequestsException: GraphTimeoutError,
   ServerShutdownException: GraphUnavailableError,
 };
 
@@ -50,11 +51,11 @@ const CODES: Readonly<Record<string, GraphErrorClass>> = {
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   401: GraphAuthenticationError,
   403: GraphAuthenticationError,
-  408: GraphUnavailableError,
-  429: GraphUnavailableError,
+  408: GraphTimeoutError,
+  429: GraphTimeoutError,
   502: GraphUnavailableError,
   503: GraphUnavailableError,
-  504: GraphUnavailableError,
+  504: GraphTimeoutError,
 };
 
 /**
@@ -121,12 +122,16 @@ export class GraphdbNeptune extends GraphdbBase<
       return (e.code === undefined ? undefined : CODES[e.code]) ?? STATUSES[e.status];
     }
     if (e instanceof Error) {
-      // fetch fails with a TypeError for a network failure; AbortSignal.timeout with a TimeoutError.
-      return e.name === 'TimeoutError' || e.name === 'AbortError' || e.message === 'fetch failed'
-        ? GraphUnavailableError
-        : e.name === 'CredentialsProviderError'
-          ? GraphAuthenticationError
-          : undefined;
+      // AbortSignal.timeout fails one request with a TimeoutError; fetch fails with a TypeError for
+      // a network failure ('fetch failed'), and so does reading a body whose connection broke
+      // ('terminated').
+      return e.name === 'TimeoutError'
+        ? GraphTimeoutError
+        : e.name === 'AbortError' || e.message === 'fetch failed' || e.message === 'terminated'
+          ? GraphUnavailableError
+          : e.name === 'CredentialsProviderError'
+            ? GraphAuthenticationError
+            : undefined;
     }
     return undefined;
   }

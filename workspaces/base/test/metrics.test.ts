@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import { MetricsService } from '@leyyo/app-infra';
 import { graphdbMetrics, graphs } from '@leyyo/graphdb';
-import { FakeDatabase, FakeLibraryError } from './fake.ts';
+import { FakeDatabase, fakeLibraryError } from './fake.ts';
 
 afterEach(() => {
   graphdbMetrics.$testReset();
@@ -19,9 +19,9 @@ describe('[7.1] metrics', () => {
     const db = FakeDatabase.create('main').configure({ url: 'fake://' }).attach();
     await db.connect();
     await db.execute('MATCH (p:Person {id: $id}) RETURN p', { id: 'node-42' });
-    db.native.next = new FakeLibraryError('constraint', 'exists', 'person_id');
+    db.native.next = fakeLibraryError('constraint', 'exists', 'person_id');
     await expect(db.execute('CREATE (p:Person {id: $id})', { id: 'node-42' })).rejects.toThrow();
-    db.native.next = new FakeLibraryError('other', 'broken');
+    db.native.next = fakeLibraryError('other', 'broken');
     await expect(db.execute('MATCH (n:Broken) RETURN n')).rejects.toThrow();
     await db.ping();
     const text = await service.render();

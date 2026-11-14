@@ -21,3 +21,9 @@ export {
   type GraphSuiteTarget,
 } from './suite.ts';
 export { graphServerOf } from './server.ts';
+export {
+  fakeHttpServer,
+  type FakeHttpReply,
+  type FakeHttpRequest,
+  type FakeHttpServer,
+} from './http.ts';

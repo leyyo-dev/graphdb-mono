@@ -1,8 +1,14 @@
-import { BaseError, ConflictError, ErrorDef, ServiceUnavailableError } from '@leyyo/core';
+import {
+  BaseError,
+  ConflictError,
+  ErrorDef,
+  GatewayTimeoutError,
+  ServiceUnavailableError,
+} from '@leyyo/core';
 
 /**
- * The database could not be reached, the connection broke, no free connection came in time or the
- * query timed out; retrying later may help.
+ * The database could not be reached, the connection broke or no free connection came in time;
+ * retrying later may help. The only class that marks an optional connection down (503).
  */
 @ErrorDef({
   message: 'Graph database {{database}} is unavailable ({{op}})',
@@ -10,12 +16,26 @@ import { BaseError, ConflictError, ErrorDef, ServiceUnavailableError } from '@le
 })
 export class GraphUnavailableError extends ServiceUnavailableError {}
 
-/** The database refused the credentials or the signature of the request. */
+/**
+ * The database refused the credentials, the signature of the request or a grant the service needs:
+ * a problem of the setup (500), not of the connection, so it never marks the connection down.
+ */
 @ErrorDef({
-  message: 'Graph database {{database}} refused the credentials ({{op}})',
+  message: 'Graph database {{database}} refused the credentials or a grant ({{op}})',
   fqn: 'leyyo.graphdb.GraphAuthenticationError',
 })
-export class GraphAuthenticationError extends ServiceUnavailableError {}
+export class GraphAuthenticationError extends BaseError {}
+
+/**
+ * One operation ran out of time, or the database throttled it: the query timed out or was killed
+ * for its runtime, a lock wait timed out, too many requests. Retrying later may help (504); the
+ * connection stays up.
+ */
+@ErrorDef({
+  message: 'Graph database {{database}} did not finish the operation in time ({{op}})',
+  fqn: 'leyyo.graphdb.GraphTimeoutError',
+})
+export class GraphTimeoutError extends GatewayTimeoutError {}
 
 /** A uniqueness or existence constraint failed, or a unique index refused a record. */
 @ErrorDef({
@@ -49,6 +69,7 @@ export class GraphDatabaseError extends BaseError {}
 export type GraphErrorClass =
   | typeof GraphUnavailableError
   | typeof GraphAuthenticationError
+  | typeof GraphTimeoutError
   | typeof GraphConstraintError
   | typeof GraphConflictError
   | typeof GraphQueryError

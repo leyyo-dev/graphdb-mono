@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { GraphdbServerConfig, type GraphdbServerOptions } from '@leyyo/graphdb';
 import type { DgraphSslMode } from '../dgraph-ssl-mode.ts';
 
@@ -26,9 +26,10 @@ export interface GraphdbDgraphOptions extends GraphdbServerOptions {
 @Config(GRAPHDB_DGRAPH_CONFIG, { prefix: 'GRAPHDB_DGRAPH', onDemand: true })
 export class GraphdbDgraphConfig extends GraphdbServerConfig implements GraphdbDgraphOptions {
   /** `GRAPHDB_DGRAPH_SSLMODE`: `disable`, `require` or `verify-ca`. */
-  @Field('leyyo.graphdb.dgraph.DgraphSslMode | undefined') sslmode: DgraphSslMode | undefined;
+  @Field('leyyo.graphdb.dgraph.DgraphSslMode | undefined') @Sealed() sslmode:
+    DgraphSslMode | undefined;
   /** `GRAPHDB_DGRAPH_API_KEY`: an API key of Dgraph Cloud. */
-  @Field('text | undefined') @Secret() apiKey: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
   /** `GRAPHDB_DGRAPH_BEARER_TOKEN`: a bearer token. */
-  @Field('text | undefined') @Secret() bearerToken: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() bearerToken: string | undefined;
 }

@@ -5,10 +5,12 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphTimeoutError,
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { ResponseTimeoutError } from 'arangojs/errors';
 import { GraphdbArango, type Database } from '@leyyo/graphdb-arango';
 
 // Runs against a real server when GRAPHDB_ARANGO_URL is set (http://host:8529, with GRAPHDB_ARANGO_USER,
@@ -74,7 +76,9 @@ describe('[3.1] error mapping', () => {
       [11, GraphAuthenticationError],
       [1501, GraphQueryError],
       [1203, GraphQueryError],
-      [1500, GraphUnavailableError],
+      [1500, GraphTimeoutError],
+      [21, GraphTimeoutError],
+      [503, GraphUnavailableError],
       [4, GraphDatabaseError],
     ];
     for (const [errorNum, cls] of cases) {
@@ -87,5 +91,15 @@ describe('[3.1] error mapping', () => {
     const db = GraphdbArango.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
     expect(db.isConnected).toBe(false);
+  });
+
+  it('[3.1.3] a timed-out request, a 403 and a 408 / 504 are not GraphUnavailableError', () => {
+    const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
+    const timedOut = new ResponseTimeoutError(undefined, new Request('http://localhost:8529'));
+    expect(db.mapError(timedOut)).toBeInstanceOf(GraphTimeoutError);
+    expect(db.mapError(arangoError(0, 403))).toBeInstanceOf(GraphAuthenticationError);
+    expect(db.mapError(arangoError(0, 408))).toBeInstanceOf(GraphTimeoutError);
+    expect(db.mapError(arangoError(0, 504))).toBeInstanceOf(GraphTimeoutError);
+    expect(db.mapError(arangoError(0, 403))).not.toBeInstanceOf(GraphUnavailableError);
   });
 });

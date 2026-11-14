@@ -6,7 +6,8 @@
   },
   "leyyo.graphdb.error": {
     "GraphUnavailableError": "Graph database {{database}} is unavailable ({{op}})",
-    "GraphAuthenticationError": "Graph database {{database}} refused the credentials ({{op}})",
+    "GraphAuthenticationError": "Graph database {{database}} refused the credentials or a grant ({{op}})",
+    "GraphTimeoutError": "Graph database {{database}} did not finish the operation in time ({{op}})",
     "GraphConstraintError": "Graph database {{database}} rejected the query: a constraint failed ({{op}})",
     "GraphConflictError": "Graph database {{database}} stopped the query for a conflict ({{op}})",
     "GraphQueryError": "Graph database {{database}} could not run the query ({{op}})",

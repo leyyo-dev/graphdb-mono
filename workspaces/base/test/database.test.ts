@@ -10,7 +10,7 @@ import {
   InjectGraph,
   type GraphdbBase,
 } from '@leyyo/graphdb';
-import { FakeDatabase, FakeLibraryError, OtherDatabase } from './fake.ts';
+import { FakeDatabase, fakeLibraryError, OtherDatabase } from './fake.ts';
 
 /** The key of a developer error, or `undefined` for anything else. */
 function codeOf(call: () => unknown): string | undefined {
@@ -98,7 +98,7 @@ describe('[3.3] host', () => {
 
   it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeDatabase.create('broken').configure(URL).attach();
-    db.failOpen = new FakeLibraryError('other', 'refused');
+    db.failOpen = fakeLibraryError('other', 'refused');
     const error = await new GraphHost().connect().then(
       () => undefined,
       (e: unknown) => e,
@@ -133,7 +133,7 @@ describe('[3.4] execute and errors', () => {
   it('[3.4.3] maps the errors of the library, the original as the cause', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
     await db.connect();
-    const original = new FakeLibraryError('constraint', 'already exists', 'uq_id');
+    const original = fakeLibraryError('constraint', 'already exists', 'uq_id');
     db.native.next = original;
     const error = await db.execute('CREATE').then(
       () => undefined,
@@ -150,14 +150,14 @@ describe('[3.4] execute and errors', () => {
 
   it('[3.4.4] a conflict is GraphConflictError with the operation the caller gives', () => {
     const db = FakeDatabase.create().configure(URL).attach();
-    const error = db.mapError(new FakeLibraryError('conflict', 'deadlock'), 'transfer');
+    const error = db.mapError(fakeLibraryError('conflict', 'deadlock'), 'transfer');
     expect(error).toBeInstanceOf(GraphConflictError);
     expect(error.params).toMatchObject({ op: 'transfer' });
   });
 
   it('[3.4.5] an unknown error is GraphDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure(URL).attach();
-    expect(db.mapError(new FakeLibraryError('other'))).toBeInstanceOf(GraphDatabaseError);
+    expect(db.mapError(fakeLibraryError('other'))).toBeInstanceOf(GraphDatabaseError);
     const own = new GraphUnavailableError({ database: 'x', op: 'y' });
     expect(db.mapError(own)).toBe(own);
   });

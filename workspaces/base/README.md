@@ -62,8 +62,10 @@ class FriendService {
 | `mapError(e, op?)`                              | turns an error of `native` into the classes below                      |
 | `graphs.get(name?)`, `graphs.get(Class, name?)` | the connection of a name, typed by its class                           |
 
-Errors: `GraphUnavailableError` and `GraphAuthenticationError` (503), `GraphConstraintError` and
-`GraphConflictError` (409), `GraphQueryError` and `GraphDatabaseError` for anything else. The
+Errors: `GraphUnavailableError` (503: the server cannot be reached or the connection broke),
+`GraphTimeoutError` (504: one operation timed out or was throttled), `GraphConstraintError` and
+`GraphConflictError` (409), `GraphAuthenticationError` (500: refused credentials or a missing
+grant, a setup problem), `GraphQueryError` and `GraphDatabaseError` for anything else. The
 original error is the cause.
 
 ## Transactions
@@ -77,7 +79,7 @@ const total = await graphs.get('main').transaction(async (tx) => {
 ```
 
 The queries of `tx.execute` are committed when the work ends, rolled back when it throws; the
-error comes out mapped like the errors of `execute`. ArangoDB names the collections it writes
+work's error comes out as it is, a failure of the database mapped like the errors of `execute`. ArangoDB names the collections it writes
 (`transaction(work, { write: ['orders'] })`). Neo4j, Memgraph, ArangoDB and ArcadeDB have them,
 Gremlin on a graph that has them (a session of its own); Dgraph, Neptune and a Gremlin graph
 without them (TinkerGraph) refuse with `leyyo.graphdb.no-transactions` (see `docs/design.md`
@@ -129,7 +131,9 @@ GraphdbNeo4j.named('recommendations').configure(RECOMMENDATIONS_CONFIG).optional
 
 When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
 in the background; its operations fail at once with `GraphUnavailableError` until it is back,
-logged once too. An operation that fails with `GraphUnavailableError` marks it down the same way.
+logged once too. An operation that fails with `GraphUnavailableError` marks it down the same way;
+`GraphTimeoutError`, `GraphAuthenticationError` and the others fail that call only, and an error
+of the work of a transaction never marks it down.
 Its health check shows `required: false`, and `usedBy` lists the classes that inject it
 (`@InjectGraph`).
 
@@ -158,8 +162,15 @@ one; another name reads `GRAPHDB_{DRIVER}_{NAME}_*`. The server's options are th
 driver (`GraphdbServerOptions`: `url`, `database`, `user`, `password`, `pool`, `connectTimeoutMs`,
 `queryTimeoutMs`), and a driver's config extends `GraphdbServerConfig` (`GRAPHDB_{DRIVER}_URL`, ...).
 
-`@leyyo/graphdb/testing` has `GraphdbMemory` (for tests of code that uses a graph database)
-and `graphSuite`, the tests every driver passes; the memory graph passes them too.
+What drivers share lives in the base: `warnOverridden(native, leyyo)` and `warnPoolUnused(options)`
+of `GraphdbBase` log the settings a driver takes over from `.native(...)` or does not use, and
+`graphHttp.post(...)` sends the JSON requests of a driver whose client speaks HTTP itself
+(ArcadeDB, Neptune): timeout, body read and errors mapped in one place.
+
+`@leyyo/graphdb/testing` has `GraphdbMemory` (for tests of code that uses a graph database),
+`graphSuite`, the tests every driver passes (the memory graph passes them too), `graphServerOf`,
+the server of a driver's tests from its keys, and `fakeHttpServer`, a local JSON server for the
+tests of a driver over HTTP.
 
 ```ts
 import { GraphdbMemory } from '@leyyo/graphdb/testing';
@@ -200,11 +211,12 @@ The error classes the package defines.
 
 | Error                      | Extends                   | Message                                                                      |
 | -------------------------- | ------------------------- | ---------------------------------------------------------------------------- |
-| `GraphAuthenticationError` | `ServiceUnavailableError` | Graph database {{database}} refused the credentials ({{op}})                 |
+| `GraphAuthenticationError` | `BaseError`               | Graph database {{database}} refused the credentials or a grant ({{op}})      |
 | `GraphConflictError`       | `ConflictError`           | Graph database {{database}} stopped the query for a conflict ({{op}})        |
 | `GraphConstraintError`     | `ConflictError`           | Graph database {{database}} rejected the query: a constraint failed ({{op}}) |
 | `GraphDatabaseError`       | `BaseError`               | Graph database {{database}} failed ({{op}})                                  |
 | `GraphQueryError`          | `BaseError`               | Graph database {{database}} could not run the query ({{op}})                 |
+| `GraphTimeoutError`        | `GatewayTimeoutError`     | Graph database {{database}} did not finish the operation in time ({{op}})    |
 | `GraphUnavailableError`    | `ServiceUnavailableError` | Graph database {{database}} is unavailable ({{op}})                          |
 
 ## Developer error codes

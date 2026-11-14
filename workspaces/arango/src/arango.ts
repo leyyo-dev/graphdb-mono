@@ -1,4 +1,4 @@
-import { logger, type HookSet } from '@leyyo/core';
+import type { HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -6,6 +6,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
   type GraphNativeTransaction,
@@ -17,7 +18,7 @@ import {
 } from '@leyyo/graphdb';
 import { Database } from 'arangojs';
 import type { ConfigOptions } from 'arangojs/configuration';
-import { isArangoError, isNetworkError } from 'arangojs/errors';
+import { isArangoError, isNetworkError, ResponseTimeoutError } from 'arangojs/errors';
 import { GraphdbArangoConfig, type GraphdbArangoOptions } from './config/arango.config.ts';
 
 /**
@@ -36,23 +37,24 @@ export class GraphdbArangoSetup extends GraphdbSetup<
 const ERROR_NUMS: Readonly<Record<number, GraphErrorClass>> = {
   11: GraphAuthenticationError, // forbidden
   18: GraphConflictError, // lock timeout
-  21: GraphUnavailableError, // request timeout
+  21: GraphTimeoutError, // request timeout
   29: GraphConflictError, // deadlock
   503: GraphUnavailableError, // shutting down
   1200: GraphConflictError, // write-write conflict
   1203: GraphQueryError, // collection or view not found
   1210: GraphConstraintError, // unique constraint violated
   1228: GraphQueryError, // database not found
-  1500: GraphUnavailableError, // query killed (max runtime)
+  1500: GraphTimeoutError, // query killed (max runtime)
 };
 
 /** HTTP statuses of a response without an error number of ArangoDB. */
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   401: GraphAuthenticationError,
-  408: GraphUnavailableError,
+  403: GraphAuthenticationError,
+  408: GraphTimeoutError,
   502: GraphUnavailableError,
   503: GraphUnavailableError,
-  504: GraphUnavailableError,
+  504: GraphTimeoutError,
 };
 
 /** The timeout option of a query, when the options give one. */
@@ -147,6 +149,10 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
         STATUSES[e.code ?? 0]
       );
     }
+    if (e instanceof ResponseTimeoutError) {
+      // The timeout of one query (queryTimeoutMs), not a broken connection.
+      return GraphTimeoutError;
+    }
     if (isNetworkError(e)) {
       const status = 'code' in e && typeof e.code === 'number' ? e.code : undefined;
       return status === undefined ? GraphUnavailableError : STATUSES[status];
@@ -154,7 +160,7 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
     return undefined;
   }
 
-  /** The arangojs config: `.arango(...)` with the options of `.graph(...)` over it. */
+  /** The arangojs config: `.native(...)` with the options over it. */
   private _configOf(graph: GraphdbServerOptions, own: ConfigOptions): ConfigOptions {
     const leyyo: ConfigOptions = {
       url: graph.url,
@@ -164,15 +170,7 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
         : { auth: { username: graph.user, password: graph.password ?? '' } }),
       ...(graph.pool?.max === undefined ? {} : { poolSize: graph.pool.max }),
     };
-    const overridden = Object.keys(leyyo).filter(
-      (k) => own[k as keyof ConfigOptions] !== undefined,
-    );
-    if (overridden.length > 0) {
-      logger.named(this).warn('Options of .native(...) are overridden by the options', {
-        database: this.name,
-        options: overridden,
-      });
-    }
+    this.warnOverridden(own, leyyo);
     return { ...own, ...leyyo };
   }
 }

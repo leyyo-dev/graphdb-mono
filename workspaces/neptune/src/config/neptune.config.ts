@@ -1,4 +1,4 @@
-import { Alias, Config, Field } from '@leyyo/core';
+import { Alias, Config, Field, Sealed } from '@leyyo/core';
 import type { NeptuneCredentialProvider } from '../client.ts';
 
 /** The FQN of `GraphdbNeptuneConfig`, its token in `.configure(...)`. */
@@ -35,11 +35,11 @@ export interface GraphdbNeptuneOptions extends GraphdbNeptuneConf {
 @Config(GRAPHDB_NEPTUNE_CONFIG, { prefix: 'GRAPHDB_NEPTUNE', onDemand: true })
 export class GraphdbNeptuneConfig implements GraphdbNeptuneConf {
   /** `GRAPHDB_NEPTUNE_URL`: the openCypher HTTPS endpoint. */
-  @Field('text') url!: string;
+  @Field('text') @Sealed() url!: string;
   /** `GRAPHDB_NEPTUNE_QUERY_TIMEOUT_MS`: how long a query may run. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
   /** `GRAPHDB_NEPTUNE_IS_IAM`: sign every request with SigV4. */
-  @Field('boolean | undefined') isIam: boolean | undefined;
+  @Field('boolean | undefined') @Sealed() isIam: boolean | undefined;
   /** `GRAPHDB_NEPTUNE_REGION`, or `AWS_REGION`. */
-  @Field('text | undefined') @Alias('AWS_REGION') region: string | undefined;
+  @Field('text | undefined') @Alias('AWS_REGION') @Sealed() region: string | undefined;
 }

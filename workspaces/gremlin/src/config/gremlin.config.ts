@@ -1,4 +1,4 @@
-import { Config, Field } from '@leyyo/core';
+import { Config, Field, Sealed } from '@leyyo/core';
 import { GraphdbServerConfig, type GraphdbServerOptions } from '@leyyo/graphdb';
 
 /** The FQN of `GraphdbGremlinConfig`, its token in `.configure(...)`. */
@@ -21,5 +21,5 @@ export interface GraphdbGremlinOptions extends GraphdbServerOptions {
 @Config(GRAPHDB_GREMLIN_CONFIG, { prefix: 'GRAPHDB_GREMLIN', onDemand: true })
 export class GraphdbGremlinConfig extends GraphdbServerConfig implements GraphdbGremlinOptions {
   /** `GRAPHDB_GREMLIN_TRAVERSAL_SOURCE`: the traversal source; `g` when missing. */
-  @Field('text | undefined') traversalSource: string | undefined;
+  @Field('text | undefined') @Sealed() traversalSource: string | undefined;
 }

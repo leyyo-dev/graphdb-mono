@@ -5,11 +5,12 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphTimeoutError,
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
-import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
+import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j, neo4j } from '@leyyo/graphdb-neo4j';
 import { config, envSource } from '@leyyo/core';
 
 // Runs against a real server when GRAPHDB_NEO4J_URL is set (neo4j://host:7687, with GRAPHDB_NEO4J_USER,
@@ -50,6 +51,32 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
       transaction: () => ({}),
     },
   });
+
+  describe('[2.4] parameters', () => {
+    afterEach(() => {
+      graphs.$testReset();
+    });
+
+    it('[2.4.1] an integer parameter is an Integer: LIMIT $limit works, a fraction stays a Float', async () => {
+      const db = GraphdbNeo4j.create('params')
+        .configure(server ?? { url: '' })
+        .attach();
+      await db.connect();
+      const { rows } = await db.execute<{ i: number }>(
+        'UNWIND range(1, $to) AS i RETURN i LIMIT $limit',
+        { to: 5, limit: 2 },
+      );
+      expect(rows).toEqual([{ i: 1 }, { i: 2 }]);
+      const half = await db.execute<{ x: number }>('RETURN $x AS x', { x: 0.5 });
+      expect(half.rows).toEqual([{ x: 0.5 }]);
+      await db.transaction(async (tx) => {
+        expect(
+          (await tx.execute('UNWIND [1, 2, 3] AS i RETURN i LIMIT $n', { n: 1 })).rows,
+        ).toEqual([{ i: 1 }]);
+      });
+      await db.close();
+    });
+  });
 });
 
 describe('[3.1] error mapping', () => {
@@ -67,7 +94,7 @@ describe('[3.1] error mapping', () => {
       ['Neo.ClientError.Schema.ConstraintValidationFailed', GraphConstraintError],
       ['Neo.TransientError.Transaction.DeadlockDetected', GraphConflictError],
       ['Neo.TransientError.General.DatabaseUnavailable', GraphUnavailableError],
-      ['Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration', GraphUnavailableError],
+      ['Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration', GraphTimeoutError],
       ['Neo.ClientError.Security.Unauthorized', GraphAuthenticationError],
       ['Neo.ClientError.Statement.SyntaxError', GraphQueryError],
       ['Neo.ClientError.Procedure.ProcedureNotFound', GraphQueryError],
@@ -87,6 +114,22 @@ describe('[3.1] error mapping', () => {
       .attach();
     await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
     expect(db.isConnected).toBe(false);
+  });
+
+  it('[3.1.3] a timed-out query, a refused grant and a transient error of one query are not unavailable', () => {
+    const db = GraphdbNeo4j.create().configure({ url: 'neo4j://localhost' }).attach();
+    const cases: [string, unknown][] = [
+      ['Neo.ClientError.Transaction.TransactionTimedOut', GraphTimeoutError],
+      ['Neo.ClientError.Security.Forbidden', GraphAuthenticationError],
+      ['Neo.ClientError.Security.AuthorizationExpired', GraphAuthenticationError],
+      ['Neo.TransientError.General.MemoryPoolOutOfMemoryError', GraphTimeoutError],
+      ['Neo.TransientError.Request.ResourceExhaustion', GraphTimeoutError],
+    ];
+    for (const [code, cls] of cases) {
+      const error = db.mapError(neo4jError(code));
+      expect(error, code).toBeInstanceOf(cls);
+      expect(error, code).not.toBeInstanceOf(GraphUnavailableError);
+    }
   });
 });
 
@@ -110,5 +153,52 @@ describe('[3.2] config', () => {
       url: 'neo4j://social:7687',
       database: 'social',
     });
+  });
+});
+
+describe('[3.3] parameters', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  it('[3.3.1] safe integers are sent as Integers, in arrays and objects too; other values stay', async () => {
+    const sent: unknown[] = [];
+    const session = {
+      run: (_query: string, params: unknown) => {
+        sent.push(params);
+        return Promise.resolve({ records: [] });
+      },
+      close: () => Promise.resolve(),
+    };
+    const driver = {
+      verifyConnectivity: () => Promise.resolve({}),
+      session: () => session,
+      close: () => Promise.resolve(),
+    };
+    vi.spyOn(neo4j, 'driver').mockReturnValue(driver as unknown as ReturnType<typeof neo4j.driver>);
+    const db = GraphdbNeo4j.create().configure({ url: 'neo4j://localhost' }).attach();
+    await db.connect();
+    const at = new Date(0);
+    await db.execute('RETURN 1', {
+      limit: 10,
+      ratio: 0.5,
+      big: 2 ** 60,
+      ids: [1, 2.5],
+      nested: { n: 3 },
+      at,
+      name: 'x',
+    });
+    const params = sent[0] as Record<string, unknown>;
+    expect(neo4j.isInt(params['limit'])).toBe(true);
+    expect(neo4j.integer.toNumber(params['limit'] as number)).toBe(10);
+    expect(params['ratio']).toBe(0.5);
+    expect(params['big']).toBe(2 ** 60);
+    expect(neo4j.isInt((params['ids'] as unknown[])[0])).toBe(true);
+    expect((params['ids'] as unknown[])[1]).toBe(2.5);
+    expect(neo4j.isInt((params['nested'] as Record<string, unknown>)['n'])).toBe(true);
+    expect(params['at']).toBe(at);
+    expect(params['name']).toBe('x');
+    await db.close();
   });
 });

@@ -1,5 +1,5 @@
 import type { BaseError } from '@leyyo/core';
-import type { GraphParams } from '@leyyo/graphdb';
+import { graphHttp, type GraphParams } from '@leyyo/graphdb';
 import { Sha256 } from '@aws-crypto/sha256-js';
 import { SignatureV4 } from '@smithy/signature-v4';
 
@@ -88,44 +88,36 @@ export class NeptuneClient {
       form.set('parameters', JSON.stringify(params));
     }
     const answer = await this._send('/openCypher', form.toString(), options.op ?? 'openCypher');
-    const results = (answer as { results?: unknown }).results;
+    const results = answer['results'];
     return Array.isArray(results) ? (results as R[]) : [];
   }
 
   /** Sends one request, signed when there are credentials, throwing a mapped error for a failure. */
-  private async _send(path: string, body: string, op: string): Promise<unknown> {
-    let response: Response;
+  private async _send(path: string, body: string, op: string): Promise<Record<string, unknown>> {
+    let target: URL;
+    let headers: Record<string, string>;
     try {
-      const target = new URL(`${this.url}${path}`);
-      const headers = await this._headersOf(target, body);
-      response = await fetch(target, {
-        method: 'POST',
-        headers,
-        body,
-        ...(this._options.timeoutMs === undefined
-          ? {}
-          : { signal: AbortSignal.timeout(this._options.timeoutMs) }),
-      });
+      target = new URL(`${this.url}${path}`);
+      headers = await this._headersOf(target, body);
     } catch (e) {
       throw this._options.mapError(e, op);
     }
-    const text = await response.text();
-    let json: unknown;
-    try {
-      json = text === '' ? {} : JSON.parse(text);
-    } catch {
-      json = { detailedMessage: text };
-    }
-    if (!response.ok) {
-      const { code, detailedMessage, requestId } = json as Omit<NeptuneFailure, 'status'>;
-      const failure: NeptuneFailure = {
-        status: response.status,
-        ...(typeof code === 'string' ? { code } : {}),
-        ...(typeof detailedMessage === 'string' ? { detailedMessage } : {}),
-        ...(typeof requestId === 'string' ? { requestId } : {}),
-      };
-      throw this._options.mapError(failure, op);
-    }
+    const { json } = await graphHttp.post({
+      url: target,
+      headers,
+      body,
+      timeoutMs: this._options.timeoutMs,
+      mapError: (e) => this._options.mapError(e, op),
+      failureOf: (status, found, text) => {
+        const { code, detailedMessage, requestId } = found ?? { detailedMessage: text };
+        return {
+          status,
+          ...(typeof code === 'string' ? { code } : {}),
+          ...(typeof detailedMessage === 'string' ? { detailedMessage } : {}),
+          ...(typeof requestId === 'string' ? { requestId } : {}),
+        } satisfies NeptuneFailure;
+      },
+    });
     return json;
   }
 

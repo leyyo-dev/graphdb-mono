@@ -173,7 +173,8 @@ interface GraphResult<R> {
   `mapError` turns them into the classes of section 8.
 - `transaction(work, options?)` (2026-11-11) runs `work(tx)`: its `tx.execute` calls are
   committed when `work` ends and rolled back when it throws, which `transaction` throws again,
-  mapped. A query after the end is the developer error `leyyo.graphdb.transaction-ended`. Measured
+  as it is (2026-11-14). Only the database's own failures (begin, a query, commit) tell the state
+  of an optional connection; an error of the work never marks it down. A query after the end is the developer error `leyyo.graphdb.transaction-ended`. Measured
   as the operation `transaction`. Per driver:
   | Driver                                                                            | Transaction                                                                                                                                                                                                                                                                                                                                                                                          |
   | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -190,15 +191,19 @@ interface GraphResult<R> {
 One class per kind (`err.1.2`), in `@leyyo/graphdb`, extending the base classes of `@leyyo/core`;
 the original error is the `cause`, no class carries a code (`err.1.1`).
 
-| Class                      | Extends                   | When                                                                                      |
-| -------------------------- | ------------------------- | ----------------------------------------------------------------------------------------- |
-| `GraphUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached, the connection broke, no free connection in time, a timeout |
-| `GraphAuthenticationError` | `ServiceUnavailableError` | the server refused the credentials or the signature                                       |
-| `GraphConstraintError`     | `ConflictError`           | a uniqueness or existence constraint failed, a unique index refused a document            |
-| `GraphConflictError`       | `ConflictError`           | a deadlock, a write-write conflict, an aborted transaction; retrying may help             |
-| `GraphQueryError`          | `BaseError`               | the query is wrong: syntax, unknown function or collection, wrong types                   |
-| `GraphDatabaseError`       | `BaseError`               | any other failure of the database or its library                                          |
+| Class                      | Extends                   | When                                                                           |
+| -------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
+| `GraphUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached, the connection broke, no free connection in time |
+| `GraphAuthenticationError` | `BaseError` (500)         | the server refused the credentials, the signature or a grant: a setup problem  |
+| `GraphTimeoutError`        | `GatewayTimeoutError`     | one operation timed out, was killed for its runtime or throttled               |
+| `GraphConstraintError`     | `ConflictError`           | a uniqueness or existence constraint failed, a unique index refused a document |
+| `GraphConflictError`       | `ConflictError`           | a deadlock, a write-write conflict, an aborted transaction; retrying may help  |
+| `GraphQueryError`          | `BaseError`               | the query is wrong: syntax, unknown function or collection, wrong types        |
+| `GraphDatabaseError`       | `BaseError`               | any other failure of the database or its library                               |
 
+- Only `GraphUnavailableError` marks an optional connection down (`connections.report` of
+  `@leyyo/core` looks at `ServiceUnavailableError`); a refused grant or a timed-out query fails
+  that call only (2026-11-14).
 - Params: `database` (the connection name), `op` (`execute`, `connect`, `close` or what the caller
   gives `mapError`), and `constraint` when the library tells it. Never the query parameters.
 - Setup mistakes are `DeveloperError`s with `leyyo.graphdb.*` keys; their texts are in
@@ -231,7 +236,9 @@ Taken on 2026-11-07:
    its own for every Gremlin Server.
 4. **Phases.** Every driver at once, Gremlin included.
 5. **Neo4j integers.** `disableLosslessIntegers` on by default, so rows hold plain numbers;
-   `.native({ disableLosslessIntegers: false })` keeps neo4j's `Integer`.
+   `.native({ disableLosslessIntegers: false })` keeps neo4j's `Integer`. Parameters go the other
+   way (2026-11-14): a safe integer is sent as an `Integer` (Bolt sends a JS number as a `Float`,
+   which `LIMIT $n` refuses), other numbers as `Float`.
 6. **ArcadeDB transport.** The HTTP API through Node's `fetch`; the language per connection
    (`language` of the options, `sql` by default) and per call in `native` (`ArcadeClient`).
 7. **Dgraph writes.** `execute` is a read-only DQL query; mutations, upserts and schema changes

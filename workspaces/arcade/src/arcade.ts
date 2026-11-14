@@ -6,6 +6,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
   type GraphNativeTransaction,
@@ -26,7 +27,7 @@ const EXCEPTIONS: Readonly<Record<string, GraphErrorClass>> = {
   ConcurrentModificationException: GraphConflictError,
   NeedRetryException: GraphConflictError,
   LockException: GraphConflictError,
-  TimeoutException: GraphUnavailableError,
+  TimeoutException: GraphTimeoutError,
   ServerSecurityException: GraphAuthenticationError,
   SecurityException: GraphAuthenticationError,
   CommandParsingException: GraphQueryError,
@@ -44,10 +45,10 @@ const EXCEPTIONS: Readonly<Record<string, GraphErrorClass>> = {
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   401: GraphAuthenticationError,
   403: GraphAuthenticationError,
-  408: GraphUnavailableError,
+  408: GraphTimeoutError,
   502: GraphUnavailableError,
   503: GraphUnavailableError,
-  504: GraphUnavailableError,
+  504: GraphTimeoutError,
 };
 
 /** The ping of each language. */
@@ -145,10 +146,14 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
       return (exception === undefined ? undefined : EXCEPTIONS[exception]) ?? STATUSES[e.status];
     }
     if (e instanceof Error) {
-      // fetch fails with a TypeError for a network failure; AbortSignal.timeout with a TimeoutError.
-      return e.name === 'TimeoutError' || e.name === 'AbortError' || e.message === 'fetch failed'
-        ? GraphUnavailableError
-        : undefined;
+      // AbortSignal.timeout fails one request with a TimeoutError; fetch fails with a TypeError for
+      // a network failure ('fetch failed'), and so does reading a body whose connection broke
+      // ('terminated').
+      return e.name === 'TimeoutError'
+        ? GraphTimeoutError
+        : e.name === 'AbortError' || e.message === 'fetch failed' || e.message === 'terminated'
+          ? GraphUnavailableError
+          : undefined;
     }
     return undefined;
   }

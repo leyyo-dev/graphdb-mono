@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { GraphdbServerOptions } from '@leyyo/graphdb';
 import type { ArcadeLanguage } from '../arcade-language.ts';
 
@@ -25,13 +25,13 @@ export interface GraphdbArcadeOptions extends GraphdbServerOptions {
 @Config(GRAPHDB_ARCADE_CONFIG, { prefix: 'GRAPHDB_ARCADE', onDemand: true })
 export class GraphdbArcadeConfig implements GraphdbArcadeOptions {
   /** `GRAPHDB_ARCADE_URL`: `http://host:2480`. */
-  @Field('text') url!: string;
+  @Field('text') @Sealed() url!: string;
   /** `GRAPHDB_ARCADE_DATABASE`: the database on the server. */
-  @Field('text') database!: string;
+  @Field('text') @Sealed() database!: string;
   /** `GRAPHDB_ARCADE_USER`: the user. */
-  @Field('text | undefined') user: string | undefined;
+  @Field('text | undefined') @Sealed() user: string | undefined;
   /** `GRAPHDB_ARCADE_PASSWORD`: the password. */
-  @Field('text | undefined') @Secret() password: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
   /** `GRAPHDB_ARCADE_QUERY_TIMEOUT_MS`: how long a query may run. */
   @Field('integer | undefined') queryTimeoutMs: number | undefined;
   /** `GRAPHDB_ARCADE_LANGUAGE`: the language of `execute`; `sql` when missing. */

@@ -1,4 +1,4 @@
-import { logger, type HookSet } from '@leyyo/core';
+import type { HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -6,6 +6,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
   type GraphParams,
@@ -22,20 +23,29 @@ export class GraphdbDgraphSetup extends GraphdbSetup<GraphdbDgraph, GraphdbDgrap
 /** gRPC status codes. */
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   [dgraph.grpc.status.ABORTED]: GraphConflictError,
-  [dgraph.grpc.status.DEADLINE_EXCEEDED]: GraphUnavailableError,
+  [dgraph.grpc.status.DEADLINE_EXCEEDED]: GraphTimeoutError,
   [dgraph.grpc.status.UNAVAILABLE]: GraphUnavailableError,
-  [dgraph.grpc.status.RESOURCE_EXHAUSTED]: GraphUnavailableError,
+  [dgraph.grpc.status.RESOURCE_EXHAUSTED]: GraphTimeoutError,
   [dgraph.grpc.status.UNAUTHENTICATED]: GraphAuthenticationError,
   [dgraph.grpc.status.PERMISSION_DENIED]: GraphAuthenticationError,
   [dgraph.grpc.status.INVALID_ARGUMENT]: GraphQueryError,
 };
 
-/** Messages of Dgraph, which gives most of its errors the status UNKNOWN. */
+/** The gRPC status UNKNOWN, which Dgraph gives most of its errors. */
+const UNKNOWN: number = dgraph.grpc.status.UNKNOWN;
+
+/**
+ * Messages of Dgraph, which gives most of its errors the status UNKNOWN; read only for that status
+ * (or an error without one), never for a transport failure, which carries a status of its own.
+ */
 const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
-  [/duplicate value|unique/i, GraphConstraintError],
-  [/transaction has been aborted|conflict/i, GraphConflictError],
-  [/failed to sign in|unauthenticated|invalid username or password/i, GraphAuthenticationError],
-  [/while lexing|while parsing|expected|unrecognized|not defined|invalid/i, GraphQueryError],
+  [/could not insert duplicate value|unique constraint/i, GraphConstraintError],
+  [/transaction has been aborted|transaction conflict/i, GraphConflictError],
+  [/failed to sign in|invalid username or password/i, GraphAuthenticationError],
+  [
+    /while lexing|while parsing|line \d+ column \d+:|unrecognized|not defined|\binvalid (use|function|argument|value|query|variable)\b/i,
+    GraphQueryError,
+  ],
 ];
 
 /**
@@ -66,8 +76,14 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
   }
 
   protected async open(): Promise<DgraphClient> {
-    const client = await dgraph.open(this._urlOf(this.resolved()));
+    const graph = this.resolved();
+    const client = await dgraph.open(this._urlOf(graph));
     try {
+      // The credentials go to the login as they are: dgraph-js reads them from its connection
+      // string without decoding, so a user or a password with `@ : / %` would arrive encoded.
+      if (graph.user !== undefined) {
+        await client.anyClient().login(graph.user, graph.password ?? '');
+      }
       await client.anyClient().checkVersion(new dgraph.Check());
     } catch (e) {
       client.close();
@@ -106,23 +122,22 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     if (byStatus !== undefined) {
       return byStatus;
     }
-    if (e instanceof Error) {
+    if (e instanceof Error && (status === undefined || status === UNKNOWN)) {
       return MESSAGES.find(([pattern]) => pattern.test(e.message))?.[1];
     }
     return undefined;
   }
 
-  /** The connection string of dgraph-js: the URL with the credentials and `.dgraph(...)`. */
+  /**
+   * The connection string of dgraph-js: the URL of the options with its TLS mode and keys as
+   * query parameters, without the credentials.
+   */
   private _urlOf(graph: GraphdbDgraphOptions): string {
     let parsed: URL;
     try {
       parsed = new URL(graph.url);
     } catch {
       return graph.url;
-    }
-    if (graph.user !== undefined) {
-      parsed.username = encodeURIComponent(graph.user);
-      parsed.password = encodeURIComponent(graph.password ?? '');
     }
     // The query parameters of dgraph-js's connection string.
     for (const [key, value] of [
@@ -134,11 +149,7 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
         parsed.searchParams.set(key, value);
       }
     }
-    if (graph.pool !== undefined || graph.connectTimeoutMs !== undefined) {
-      logger.named(this).warn('Dgraph does not use pool and connectTimeoutMs of the options', {
-        database: this.name,
-      });
-    }
+    this.warnPoolUnused(graph);
     return parsed.href;
   }
 }

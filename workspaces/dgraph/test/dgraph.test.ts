@@ -5,6 +5,7 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphTimeoutError,
   GraphUnavailableError,
   graphs,
   type GraphExecutor,
@@ -119,7 +120,7 @@ describe('[3.1] error mapping', () => {
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://localhost:9080' }).attach();
     const cases: [Error, unknown][] = [
       [grpcError(status.UNAVAILABLE), GraphUnavailableError],
-      [grpcError(status.DEADLINE_EXCEEDED), GraphUnavailableError],
+      [grpcError(status.DEADLINE_EXCEEDED), GraphTimeoutError],
       [grpcError(status.ABORTED), GraphConflictError],
       [grpcError(status.UNAUTHENTICATED), GraphAuthenticationError],
       [
@@ -141,6 +142,26 @@ describe('[3.1] error mapping', () => {
     await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
     expect(db.isConnected).toBe(false);
   });
+
+  it('[3.1.3] a transport error is never read by its message; the messages of Dgraph match precisely', () => {
+    const db = GraphdbDgraph.create().configure({ url: 'dgraph://localhost:9080' }).attach();
+    const cases: [Error, unknown][] = [
+      [grpcError(status.INTERNAL, 'Received invalid frame: expected header'), GraphDatabaseError],
+      [grpcError(status.UNAVAILABLE, 'invalid response: expected 200'), GraphUnavailableError],
+      [grpcError(status.CANCELLED, 'unique stream conflict'), GraphDatabaseError],
+      [grpcError(status.RESOURCE_EXHAUSTED, 'too many requests'), GraphTimeoutError],
+      [grpcError(status.PERMISSION_DENIED, 'unauthorized'), GraphAuthenticationError],
+      [grpcError(status.UNKNOWN, 'unexpected EOF'), GraphDatabaseError],
+      [
+        grpcError(status.UNKNOWN, 'line 1 column 11: Expected Left round brackets. Got: )'),
+        GraphQueryError,
+      ],
+      [grpcError(status.UNKNOWN, 'Invalid use of comma.'), GraphQueryError],
+    ];
+    for (const [error, cls] of cases) {
+      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+    }
+  });
 });
 
 describe('[3.2] config', () => {
@@ -156,5 +177,27 @@ describe('[3.2] config', () => {
     const db = GraphdbDgraph.create().configure(GRAPHDB_DGRAPH_CONFIG).attach();
     config.load({ sources: [envSource()] });
     await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+  });
+});
+
+describe('[3.3] credentials', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  it('[3.3.1] the user and the password reach the login decoded, with @ : / %', async () => {
+    const stub = dgraph.DgraphClientStub.prototype;
+    const login = vi
+      .spyOn(stub, 'login')
+      .mockImplementation(() => Promise.resolve(undefined as never));
+    vi.spyOn(stub, 'checkVersion').mockResolvedValue(new dgraph.Version());
+    const db = GraphdbDgraph.create()
+      .configure({ url: 'dgraph://127.0.0.1:1', user: 'ad@min:x/y', password: 'p@ss:w/o%rd' })
+      .attach();
+    await db.connect();
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(login.mock.calls[0]?.slice(0, 2)).toEqual(['ad@min:x/y', 'p@ss:w/o%rd']);
+    await db.close();
   });
 });

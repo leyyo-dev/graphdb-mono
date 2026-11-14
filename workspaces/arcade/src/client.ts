@@ -1,5 +1,5 @@
 import type { BaseError } from '@leyyo/core';
-import type { GraphParams } from '@leyyo/graphdb';
+import { graphHttp, type GraphHttpAnswer, type GraphParams } from '@leyyo/graphdb';
 import type { ArcadeLanguage } from './arcade-language.ts';
 
 /** A failed answer of ArcadeDB's HTTP API, the cause of the error it is mapped to. */
@@ -141,7 +141,7 @@ export class ArcadeClient {
       options.op ?? endpoint,
       options.session,
     );
-    const result = (answer as { result?: unknown }).result;
+    const result = answer['result'];
     return Array.isArray(result) ? (result as R[]) : result === undefined ? [] : [result as R];
   }
 
@@ -151,41 +151,26 @@ export class ArcadeClient {
     body: string,
     op: string,
     session: string | undefined,
-  ): Promise<{ readonly json: unknown; readonly response: Response }> {
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(this._authorization === undefined ? {} : { authorization: this._authorization }),
-          ...(session === undefined ? {} : { 'arcadedb-session-id': session }),
-        },
-        body,
-        ...(this._options.timeoutMs === undefined
-          ? {}
-          : { signal: AbortSignal.timeout(this._options.timeoutMs) }),
-      });
-    } catch (e) {
-      throw this._options.mapError(e, op);
-    }
-    const text = await response.text();
-    let json: unknown;
-    try {
-      json = text === '' ? {} : JSON.parse(text);
-    } catch {
-      json = { error: text };
-    }
-    if (!response.ok) {
-      const { exception, error, detail } = json as Omit<ArcadeFailure, 'status'>;
-      const failure: ArcadeFailure = {
-        status: response.status,
-        ...(typeof exception === 'string' ? { exception } : {}),
-        ...(typeof error === 'string' ? { error } : {}),
-        ...(typeof detail === 'string' ? { detail } : {}),
-      };
-      throw this._options.mapError(failure, op);
-    }
-    return { json, response };
+  ): Promise<GraphHttpAnswer> {
+    return graphHttp.post({
+      url,
+      headers: {
+        'content-type': 'application/json',
+        ...(this._authorization === undefined ? {} : { authorization: this._authorization }),
+        ...(session === undefined ? {} : { 'arcadedb-session-id': session }),
+      },
+      body,
+      timeoutMs: this._options.timeoutMs,
+      mapError: (e) => this._options.mapError(e, op),
+      failureOf: (status, json, text) => {
+        const { exception, error, detail } = json ?? { error: text };
+        return {
+          status,
+          ...(typeof exception === 'string' ? { exception } : {}),
+          ...(typeof error === 'string' ? { error } : {}),
+          ...(typeof detail === 'string' ? { detail } : {}),
+        } satisfies ArcadeFailure;
+      },
+    });
   }
 }

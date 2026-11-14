@@ -1,15 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   GraphAuthenticationError,
   GraphConflictError,
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphTimeoutError,
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
-import { GraphdbGremlin } from '@leyyo/graphdb-gremlin';
+import { GraphdbGremlin, gremlin } from '@leyyo/graphdb-gremlin';
 
 // Runs against a real server when GRAPHDB_GREMLIN_URL is set (ws://host:8182/gremlin, with GRAPHDB_GREMLIN_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
@@ -125,7 +126,7 @@ describe('[3.1] error mapping', () => {
       [responseError(597, 'startup failed: unexpected token'), GraphQueryError],
       [responseError(498), GraphQueryError],
       [responseError(401), GraphAuthenticationError],
-      [responseError(598), GraphUnavailableError],
+      [responseError(598), GraphTimeoutError],
       [responseError(500), GraphDatabaseError],
       [
         Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
@@ -141,6 +142,84 @@ describe('[3.1] error mapping', () => {
     const db = GraphdbGremlin.create().configure({ url: 'ws://127.0.0.1:1/gremlin' }).attach();
     await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
     expect(db.isConnected).toBe(false);
+  });
+
+  it('[3.1.3] the status decides first; a script error is never a conflict for a word in it', () => {
+    const db = GraphdbGremlin.create().configure({ url: 'ws://localhost:8182/gremlin' }).attach();
+    const cases: [Error, unknown][] = [
+      [responseError(597, 'No such property: lock for class: Script1'), GraphQueryError],
+      [responseError(597, 'conflict is not defined'), GraphQueryError],
+      [responseError(498, 'duplicate binding: lock'), GraphQueryError],
+      [responseError(403, 'Vertex already exists'), GraphAuthenticationError],
+      [responseError(429, 'throttled'), GraphTimeoutError],
+      [responseError(595, 'fail step'), GraphDatabaseError],
+      [responseError(597, 'PermanentLockingException: lock expired'), GraphConflictError],
+      [responseError(500, 'Conflict: element modified in another transaction'), GraphConflictError],
+    ];
+    for (const [error, cls] of cases) {
+      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+    }
+  });
+});
+
+describe('[3.2] sessions without a server', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** A result set of gremlin with one item. */
+  const resultOf = (item: unknown) => new gremlin.driver.ResultSet([item]);
+
+  /** A connection on a fake client: open always works, submit answers with `submit`. */
+  async function opened(submit: (script: string) => Promise<unknown>) {
+    const proto = gremlin.driver.Client.prototype;
+    const opens = vi.spyOn(proto, 'open').mockResolvedValue(undefined);
+    const closes = vi.spyOn(proto, 'close').mockResolvedValue(undefined);
+    vi.spyOn(proto, 'submit').mockImplementation((script) =>
+      script === 'g.inject(1)' ? Promise.resolve(resultOf(1)) : (submit(String(script)) as never),
+    );
+    const db = GraphdbGremlin.create().configure({ url: 'ws://127.0.0.1:1/gremlin' }).attach();
+    await db.connect();
+    return { db, opens, closes };
+  }
+
+  it('[3.2.1] a session that cannot open is closed', async () => {
+    const { db, opens, closes } = await opened(() => Promise.resolve(resultOf(true)));
+    const sessions: unknown[] = [];
+    opens.mockImplementation(function (this: unknown) {
+      sessions.push(this);
+      return Promise.reject(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
+    });
+    closes.mockClear();
+    await expect(db.transaction(() => Promise.resolve(1))).rejects.toBeInstanceOf(
+      GraphUnavailableError,
+    );
+    expect(sessions).toHaveLength(1);
+    expect(closes.mock.contexts).toContain(sessions[0]);
+  });
+
+  it('[3.2.2] a network failure of the transactions question is not kept; an answer is', async () => {
+    let calls = 0;
+    const { db } = await opened((script) => {
+      if (script.startsWith('graph.features()')) {
+        calls++;
+        return calls === 1
+          ? Promise.reject(Object.assign(new Error('reset'), { code: 'ECONNRESET' }))
+          : Promise.resolve(resultOf(false));
+      }
+      return Promise.resolve(resultOf(1));
+    });
+    await expect(db.transaction(() => Promise.resolve(1))).rejects.toBeInstanceOf(
+      GraphUnavailableError,
+    );
+    await expect(db.transaction(() => Promise.resolve(1))).rejects.toThrow(
+      expect.objectContaining({ code: 'leyyo.graphdb.no-transactions' }),
+    );
+    await expect(db.transaction(() => Promise.resolve(1))).rejects.toThrow(
+      expect.objectContaining({ code: 'leyyo.graphdb.no-transactions' }),
+    );
+    expect(calls).toBe(2);
   });
 });
 

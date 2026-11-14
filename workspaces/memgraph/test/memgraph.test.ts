@@ -4,6 +4,7 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphTimeoutError,
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
@@ -47,6 +48,25 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
       hasConstraints: true,
       transaction: () => ({}),
     },
+  });
+
+  describe('[2.4] parameters', () => {
+    afterEach(() => {
+      graphs.$testReset();
+    });
+
+    it('[2.4.1] an integer parameter is an Integer: LIMIT $limit works', async () => {
+      const db = GraphdbMemgraph.create('params')
+        .configure(server ?? { url: '' })
+        .attach();
+      await db.connect();
+      const { rows } = await db.execute<{ i: number }>(
+        'UNWIND range(1, $to) AS i RETURN i LIMIT $limit',
+        { to: 5, limit: 2 },
+      );
+      expect(rows).toEqual([{ i: 1 }, { i: 2 }]);
+      await db.close();
+    });
   });
 });
 
@@ -92,6 +112,15 @@ describe('[3.1] error mapping', () => {
     expect(db.tech).toBe('memgraph');
     expect(graphs.get(GraphdbNeo4j, 'mg')).toBe(db);
     expect(graphs.get(GraphdbMemgraph, 'mg')).toBe(db);
+  });
+
+  it('[3.1.3] a query that timed out is GraphTimeoutError, not unavailable', () => {
+    const db = GraphdbMemgraph.create().configure({ url: 'bolt://localhost' }).attach();
+    const error = db.mapError(
+      memgraphError('Transaction was asked to abort because of transaction timeout.'),
+    );
+    expect(error).toBeInstanceOf(GraphTimeoutError);
+    expect(error).not.toBeInstanceOf(GraphUnavailableError);
   });
 });
 

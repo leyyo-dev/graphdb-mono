@@ -66,7 +66,8 @@ its scripts share one transaction of the graph, ended with `g.tx().commit()` or
 `g.tx().rollback()`, and the session is closed. It needs a graph with transactions (JanusGraph,
 Neptune, TinkerTransactionGraph); on one without (the plain TinkerGraph, asked once per connection
 with `graph.features().graph().supportsTransactions()`) it refuses with
-`leyyo.graphdb.no-transactions`.
+`leyyo.graphdb.no-transactions`. A network failure of that question fails the transaction and is
+asked again next time; only an answer is kept.
 
 <!-- lists:start -->
 

@@ -2,6 +2,7 @@ import {
   BaseError,
   connections,
   DeveloperError,
+  logger,
   sourceHookTool,
   type HookSet,
   sourceSettings,
@@ -180,6 +181,34 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
+   * Warns that the options win over what `.native(...)` gave for the same settings.
+   * @param native the library's options given to `.native(...)`.
+   * @param leyyo the library's options made from the options; only set ones count.
+   */
+  protected warnOverridden(native: object, leyyo: object): void {
+    const given = native as Readonly<Record<string, unknown>>;
+    const overridden = Object.entries(leyyo)
+      .filter(([k, v]) => v !== undefined && given[k] !== undefined)
+      .map(([k]) => k);
+    if (overridden.length > 0) {
+      logger.named(this).warn('Options of .native(...) are overridden by the options', {
+        database: this.name,
+        options: overridden,
+      });
+    }
+  }
+
+  /** Warns that the driver's library has no pool and no connect timeout to take them. */
+  protected warnPoolUnused(options: { pool?: unknown; connectTimeoutMs?: unknown }): void {
+    if (options.pool !== undefined || options.connectTimeoutMs !== undefined) {
+      logger.named(this).warn('This driver does not use pool and connectTimeoutMs of the options', {
+        database: this.name,
+        tech: this.tech,
+      });
+    }
+  }
+
+  /**
    * The options of a config: the config itself by default, since the config class implements the
    * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
    */
@@ -283,7 +312,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * Runs `work` in a transaction: its queries (`tx.execute`) are committed when it ends, rolled back
-   * when it throws, which `transaction` throws again. Measured as `transaction`.
+   * when it throws, which `transaction` throws again as it is. Measured as `transaction`; only the
+   * database's own failures (begin, a query, commit) tell the state of an optional connection, never
+   * an error of the work itself.
    * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
    * mapped from the library's error.
    * @throws {DeveloperError} `leyyo.graphdb.no-transactions` for a database without them.
@@ -292,68 +323,81 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     work: (tx: GraphTransaction) => Promise<T>,
     options: GraphTransactionOptions = {},
   ): Promise<T> {
-    return this._measureOperation('transaction', async () => {
-      const native = this._native;
-      if (native === undefined) {
-        throw new GraphUnavailableError({ database: this.name, op: 'transaction' });
-      }
-      if (this.begin === undefined) {
-        throw new DeveloperError(
-          'leyyo.graphdb.no-transactions',
-          `${this.tech} (${this.name}) runs no transactions`,
-          {
-            database: this.name,
-            tech: this.tech,
-            hint: 'The database, or the way the driver talks to it, has no transaction that spans several queries.',
-            fix: 'Run the queries one by one with execute, or write them as one query; use a database with transactions when they must be all or nothing.',
+    // Only the database's own failures (begin, a query of tx.execute, commit) tell the connection's
+    // state; an error of the work itself (a call to another service) never marks it down.
+    const failures = new WeakSet<object>();
+    const fail = (e: unknown): BaseError => {
+      const error = this.mapError(e, 'transaction');
+      failures.add(error);
+      return error;
+    };
+    return this._measureOperation(
+      'transaction',
+      async () => {
+        const native = this._native;
+        if (native === undefined) {
+          throw fail(new GraphUnavailableError({ database: this.name, op: 'transaction' }));
+        }
+        if (this.begin === undefined) {
+          throw new DeveloperError(
+            'leyyo.graphdb.no-transactions',
+            `${this.tech} (${this.name}) runs no transactions`,
+            {
+              database: this.name,
+              tech: this.tech,
+              hint: 'The database, or the way the driver talks to it, has no transaction that spans several queries.',
+              fix: 'Run the queries one by one with execute, or write them as one query; use a database with transactions when they must be all or nothing.',
+            },
+          );
+        }
+        let tx: GraphNativeTransaction;
+        try {
+          tx = await this.begin(native, options);
+        } catch (e) {
+          throw fail(e);
+        }
+        let isOpen = true;
+        const facade: GraphTransaction = {
+          execute: async <R>(query: string, params?: GraphParams): Promise<GraphResult<R>> => {
+            if (!isOpen) {
+              throw new DeveloperError(
+                'leyyo.graphdb.transaction-ended',
+                `A query ran after the transaction of ${this.name} ended`,
+                {
+                  database: this.name,
+                  hint: 'A transaction ends when its work ends: it is committed or rolled back then, and runs nothing more.',
+                  fix: 'Await every tx.execute inside the work of transaction(...), and never keep tx for later.',
+                },
+              );
+            }
+            try {
+              return { rows: await tx.run<R>(query, params) };
+            } catch (e) {
+              throw fail(e);
+            }
           },
-        );
-      }
-      let tx: GraphNativeTransaction;
-      try {
-        tx = await this.begin(native, options);
-      } catch (e) {
-        throw this.mapError(e, 'transaction');
-      }
-      let isOpen = true;
-      const facade: GraphTransaction = {
-        execute: async <R>(query: string, params?: GraphParams): Promise<GraphResult<R>> => {
-          if (!isOpen) {
-            throw new DeveloperError(
-              'leyyo.graphdb.transaction-ended',
-              `A query ran after the transaction of ${this.name} ended`,
-              {
-                database: this.name,
-                hint: 'A transaction ends when its work ends: it is committed or rolled back then, and runs nothing more.',
-                fix: 'Await every tx.execute inside the work of transaction(...), and never keep tx for later.',
-              },
-            );
-          }
-          try {
-            return { rows: await tx.run<R>(query, params) };
-          } catch (e) {
-            throw this.mapError(e, 'transaction');
-          }
-        },
-      };
-      let result: T;
-      try {
-        result = await work(facade);
-      } catch (e) {
+        };
+        let result: T;
+        try {
+          result = await work(facade);
+        } catch (e) {
+          isOpen = false;
+          // The work's error is what the caller hears, as it is; a failed rollback only ends the
+          // transaction.
+          await tx.rollback().catch(() => undefined);
+          throw e;
+        }
         isOpen = false;
-        // The work's error is what the caller hears; a failed rollback only ends the transaction.
-        await tx.rollback().catch(() => undefined);
-        throw this.mapError(e, 'transaction');
-      }
-      isOpen = false;
-      try {
-        await tx.commit();
-      } catch (e) {
-        await tx.rollback().catch(() => undefined);
-        throw this.mapError(e, 'transaction');
-      }
-      return result;
-    });
+        try {
+          await tx.commit();
+        } catch (e) {
+          await tx.rollback().catch(() => undefined);
+          throw fail(e);
+        }
+        return result;
+      },
+      (e) => typeof e === 'object' && e !== null && failures.has(e),
+    );
   }
 
   /**
@@ -429,7 +473,11 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * The labels are the connection and the operation, never the query, its parameters, node ids or
    * graph labels.
    */
-  private async _measureOperation<T>(op: GraphOperation, work: () => Promise<T>): Promise<T> {
+  private async _measureOperation<T>(
+    op: GraphOperation,
+    work: () => Promise<T>,
+    isOwnFailure: (e: unknown) => boolean = () => true,
+  ): Promise<T> {
     // The state of an optional connection: down, its operations fail at once (not the ping, which
     // tells whether it is back, nor the open of the host).
     const connection = op === 'connect' ? undefined : connections.find('graphdb', this.name);
@@ -443,7 +491,10 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       connection?.report();
       return result;
     } catch (e) {
-      connection?.report(e);
+      // An error that is not the database's own (the work of a transaction) leaves the state as it is.
+      if (isOwnFailure(e)) {
+        connection?.report(e);
+      }
       const result =
         e instanceof GraphConflictError || e instanceof GraphConstraintError ? 'conflict' : 'error';
       graphdbMetrics.measured(this.name, op, result, (performance.now() - startedAt) / 1000);

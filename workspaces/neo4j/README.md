@@ -56,7 +56,8 @@ await main.execute('MATCH (p:Person {id: $id}) SET p.name = $name', { id: 7, nam
 Queries are Cypher with `$name` parameters, each run as an auto-commit query in a write session,
 so schema changes and `CALL { ... } IN TRANSACTIONS` work too. A row is a record as an object;
 integers come back as numbers (`.native({ disableLosslessIntegers: false })` keeps neo4j's
-`Integer`). `native` is the driver; transactions go through its sessions, and
+`Integer`). A parameter that is a safe integer goes out as an `Integer`, in arrays and plain
+objects too, so `LIMIT $limit` and integer properties work; other numbers go out as `Float`. `native` is the driver; transactions go through its sessions, and
 `main.mapError(e)` turns their errors into the error classes of `@leyyo/graphdb`. The driver has
 no idle timeout, so `pool.idleTimeoutMs` is not used.
 

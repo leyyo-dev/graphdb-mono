@@ -2,7 +2,7 @@ import {
   GraphConflictError,
   GraphConstraintError,
   GraphQueryError,
-  GraphUnavailableError,
+  GraphTimeoutError,
   type GraphErrorClass,
 } from '@leyyo/graphdb';
 import { GraphdbNeo4j, GraphdbNeo4jSetup } from '@leyyo/graphdb-neo4j';
@@ -12,7 +12,7 @@ import { GraphdbMemgraphConfig } from './config/memgraph.config.ts';
 const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
   [/constraint violation|already exists/i, GraphConstraintError],
   [/conflicting transactions|serialization error/i, GraphConflictError],
-  [/timeout|timed out/i, GraphUnavailableError],
+  [/timeout|timed out/i, GraphTimeoutError],
 ];
 
 /**

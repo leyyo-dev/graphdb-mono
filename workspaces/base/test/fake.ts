@@ -1,10 +1,13 @@
 import {
+  GraphAuthenticationError,
   GraphConflictError,
   GraphConstraintError,
   GraphdbBase,
   GraphdbSetup,
+  GraphTimeoutError,
   GraphUnavailableError,
   type GraphdbServerOptions,
+  type GraphNativeTransaction,
   type GraphdbSettings,
   type GraphErrorClass,
   type GraphParams,
@@ -17,20 +20,27 @@ export interface FakeClient {
   isClosed: boolean;
 }
 
-/** An error of the fake library, with the kind the fake maps it by. */
-export class FakeLibraryError extends Error {
-  readonly kind: 'constraint' | 'conflict' | 'unavailable' | 'other';
-  readonly constraint: string | undefined;
+/** The kinds of the fake library's errors. */
+type FakeKind = 'constraint' | 'conflict' | 'unavailable' | 'auth' | 'timeout' | 'other';
 
-  constructor(
-    kind: 'constraint' | 'conflict' | 'unavailable' | 'other',
-    message = '',
-    constraint?: string,
-  ) {
-    super(message);
-    this.kind = kind;
-    this.constraint = constraint;
-  }
+/** An error of the fake library, with the kind the fake maps it by. */
+export type FakeLibraryError = Error & {
+  readonly fakeKind: FakeKind;
+  readonly constraint: string | undefined;
+};
+
+/** A new error of the fake library (tests may create native errors, never extend them). */
+export function fakeLibraryError(
+  kind: FakeKind,
+  message = '',
+  constraint?: string,
+): FakeLibraryError {
+  return Object.assign(new Error(message), { fakeKind: kind, constraint });
+}
+
+/** Whether `e` is an error of the fake library. */
+function isFakeLibraryError(e: unknown): e is FakeLibraryError {
+  return e instanceof Error && 'fakeKind' in e;
 }
 
 /** A graph driver over the fake client, for the tests of the base. */
@@ -78,20 +88,32 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {
-    if (!(e instanceof FakeLibraryError)) {
+    if (!isFakeLibraryError(e)) {
       return undefined;
     }
-    return e.kind === 'constraint'
+    return e.fakeKind === 'constraint'
       ? GraphConstraintError
-      : e.kind === 'conflict'
+      : e.fakeKind === 'conflict'
         ? GraphConflictError
-        : e.kind === 'unavailable'
+        : e.fakeKind === 'unavailable'
           ? GraphUnavailableError
-          : undefined;
+          : e.fakeKind === 'auth'
+            ? GraphAuthenticationError
+            : e.fakeKind === 'timeout'
+              ? GraphTimeoutError
+              : undefined;
+  }
+
+  protected override begin(native: FakeClient): Promise<GraphNativeTransaction> {
+    return Promise.resolve({
+      run: <R>(query: string, params?: GraphParams) => this.run<R>(native, query, params),
+      commit: () => Promise.resolve(),
+      rollback: () => Promise.resolve(),
+    });
   }
 
   protected override constraintOf(e: unknown): string | undefined {
-    return e instanceof FakeLibraryError ? e.constraint : undefined;
+    return isFakeLibraryError(e) ? e.constraint : undefined;
   }
 }
 

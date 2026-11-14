@@ -1,4 +1,3 @@
-import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
@@ -7,16 +6,23 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphTimeoutError,
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
+import {
+  fakeHttpServer,
+  graphServerOf,
+  graphSuite,
+  type FakeHttpServer,
+  type GraphSuiteRow,
+} from '@leyyo/graphdb/testing';
 import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';
 
 // Runs against a real cluster when GRAPHDB_NEPTUNE_URL is set (https://host:port); with
 // GRAPHDB_NEPTUNE_REGION the requests are signed with the credentials of the AWS default chain.
 // Skipped otherwise.
-const url = process.env['GRAPHDB_NEPTUNE_URL'];
+const url = graphServerOf('GRAPHDB_NEPTUNE')?.url;
 const region = process.env['GRAPHDB_NEPTUNE_REGION'];
 
 describe.skipIf(url === undefined)('[2] Neptune cluster', () => {
@@ -51,49 +57,33 @@ describe.skipIf(url === undefined)('[2] Neptune cluster', () => {
 });
 
 describe('[3.1] against a fake server', () => {
-  let server: Server;
-  let base = '';
-  const requests: { path: string; headers: IncomingHttpHeaders; body: URLSearchParams }[] = [];
-  let reply: { status: number; body: unknown } = { status: 200, body: { results: [] } };
+  let fake: FakeHttpServer<URLSearchParams>;
 
   beforeAll(async () => {
-    server = createServer((req, res) => {
-      let text = '';
-      req.on('data', (chunk: Buffer) => (text += chunk.toString()));
-      req.on('end', () => {
-        requests.push({
-          path: req.url ?? '',
-          headers: req.headers,
-          body: new URLSearchParams(text),
-        });
-        res.writeHead(reply.status, { 'content-type': 'application/json' });
-        res.end(JSON.stringify(reply.body));
-      });
+    fake = await fakeHttpServer((t) => new URLSearchParams(t), {
+      status: 200,
+      body: { results: [] },
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    base = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    await fake.close();
   });
 
   afterEach(() => {
     graphs.$testReset();
-    requests.length = 0;
-    reply = { status: 200, body: { results: [] } };
+    fake.reset();
   });
 
   const credentials = () =>
     Promise.resolve({ accessKeyId: 'AKIDTEST', secretAccessKey: 'secret', sessionToken: 'token' });
 
   it('[3.1.1] sends the query and its parameters as a form, unsigned without IAM', async () => {
-    const db = GraphdbNeptune.create().configure({ url: base }).attach();
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
-    reply = { status: 200, body: { results: [{ n: 7 }] } };
+    fake.reply = { status: 200, body: { results: [{ n: 7 }] } };
     expect(await db.execute('RETURN $n AS n', { n: 7 })).toEqual({ rows: [{ n: 7 }] });
-    const last = requests.at(-1);
+    const last = fake.requests.at(-1);
     expect(last?.path).toBe('/openCypher');
     expect(last?.body.get('query')).toBe('RETURN $n AS n');
     expect(JSON.parse(last?.body.get('parameters') ?? '')).toEqual({ n: 7 });
@@ -102,34 +92,34 @@ describe('[3.1] against a fake server', () => {
 
   it('[3.1.2] signs every request with SigV4 for neptune-db when IAM is on', async () => {
     const db = GraphdbNeptune.create()
-      .configure({ url: base, isIam: true, region: 'eu-west-1', credentials })
+      .configure({ url: fake.url, isIam: true, region: 'eu-west-1', credentials })
       .attach();
     await db.connect();
     await db.ping();
-    for (const request of requests) {
+    for (const request of fake.requests) {
       expect(request.headers.authorization).toMatch(
         /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/\d{8}\/eu-west-1\/neptune-db\/aws4_request, SignedHeaders=.*host/,
       );
       expect(request.headers['x-amz-date']).toMatch(/^\d{8}T\d{6}Z$/);
       expect(request.headers['x-amz-security-token']).toBe('token');
     }
-    expect(requests).toHaveLength(2);
+    expect(fake.requests).toHaveLength(2);
   });
 
   it('[3.1.3] maps the codes of Neptune and the statuses', async () => {
-    const db = GraphdbNeptune.create().configure({ url: base }).attach();
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     const cases: [string | undefined, number, unknown][] = [
       ['ConstraintViolationException', 400, GraphConstraintError],
       ['ConcurrentModificationException', 500, GraphConflictError],
       ['MalformedQueryException', 400, GraphQueryError],
       ['AccessDeniedException', 403, GraphAuthenticationError],
-      ['TimeLimitExceededException', 500, GraphUnavailableError],
+      ['TimeLimitExceededException', 500, GraphTimeoutError],
       [undefined, 503, GraphUnavailableError],
       ['InternalFailureException', 500, GraphDatabaseError],
     ];
     for (const [code, status, cls] of cases) {
-      reply = { status, body: { code, detailedMessage: 'failed', requestId: 'r-1' } };
+      fake.reply = { status, body: { code, detailedMessage: 'failed', requestId: 'r-1' } };
       const error = await db.execute('RETURN 1').then(
         () => undefined,
         (e: unknown) => e,
@@ -150,9 +140,36 @@ describe('[3.1] against a fake server', () => {
   });
 
   it('[3.1.5] IAM without a region stops the attach', () => {
-    expect(() => GraphdbNeptune.create().configure({ url: base, isIam: true }).attach()).toThrow(
-      DeveloperError,
-    );
+    expect(() =>
+      GraphdbNeptune.create().configure({ url: fake.url, isIam: true }).attach(),
+    ).toThrow(DeveloperError);
+  });
+
+  it('[3.1.6] a time limit, throttling and a 408 / 504 fail the call as GraphTimeoutError', async () => {
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
+    await db.connect();
+    const cases: [string | undefined, number][] = [
+      ['TimeLimitExceededException', 500],
+      ['ThrottlingException', 400],
+      ['TooManyRequestsException', 429],
+      [undefined, 408],
+      [undefined, 504],
+    ];
+    for (const [code, status] of cases) {
+      fake.reply = { status, body: { code, detailedMessage: 'failed' } };
+      const error = await db.execute('RETURN 1').catch((e: unknown) => e);
+      expect(error, `${String(code)} ${String(status)}`).toBeInstanceOf(GraphTimeoutError);
+      expect(error).not.toBeInstanceOf(GraphUnavailableError);
+    }
+  });
+
+  it('[3.1.7] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
+    await db.connect();
+    fake.reply = { status: 0, body: undefined };
+    const error = await db.execute('RETURN 1').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(GraphUnavailableError);
+    expect((error as GraphUnavailableError).params).toMatchObject({ op: 'execute' });
   });
 });
 

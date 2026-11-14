@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -7,6 +7,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
   type GraphNativeTransaction,
@@ -48,27 +49,41 @@ export class GraphdbGremlinSetup extends GraphdbSetup<
   GremlinClientOptions
 > {}
 
-/** Status codes of a Gremlin Server answer. */
+/**
+ * Status codes of a Gremlin Server answer that tell the kind alone; their message is never read.
+ * A throttled request (429) or an evaluation over its timeout (598) fails that call only.
+ */
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   401: GraphAuthenticationError,
   403: GraphAuthenticationError,
   407: GraphAuthenticationError,
-  429: GraphUnavailableError,
+  429: GraphTimeoutError,
   497: GraphQueryError,
   498: GraphQueryError,
   499: GraphQueryError,
-  595: GraphUnavailableError,
-  597: GraphQueryError,
-  598: GraphUnavailableError,
+  598: GraphTimeoutError,
 };
 
-/** Messages that tell more than the status: the providers give their own exceptions in them. */
+/**
+ * Server errors whose message carries the exception of the provider (500, 596, 597): read by
+ * `MESSAGES` first, then the class here; a script error (597) without one is a query error.
+ */
+const SERVER_STATUSES: Readonly<Record<number, GraphErrorClass | undefined>> = {
+  500: undefined,
+  596: undefined,
+  597: GraphQueryError,
+};
+
+/** Exceptions of the providers, named precisely: a word like `lock` in a script error is not one. */
 const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
   [
-    /already exists|uniqueness constraint|SchemaViolation|ConstraintViolation|duplicate/i,
+    /already exists|uniqueness constraint|SchemaViolation|ConstraintViolation|duplicate (key|value|entry)/i,
     GraphConstraintError,
   ],
-  [/ConcurrentModification|LockingException|lock|conflict/i, GraphConflictError],
+  [
+    /ConcurrentModification|LockingException|modified in another transaction|TransactionConflict/i,
+    GraphConflictError,
+  ],
 ];
 
 /** Error codes of Node.js sockets. */
@@ -146,8 +161,9 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
    * A transaction in a session of its own: a second client with a session id, whose scripts share
    * one transaction of the graph until `g.tx().commit()` or `g.tx().rollback()`; the session is
    * closed then. A graph without transactions (TinkerGraph; asked once with
-   * `graph.features().graph().supportsTransactions()`) refuses it; a server that does not answer
-   * that question (Neptune runs no script on `graph`) is taken to have them.
+   * `graph.features().graph().supportsTransactions()`) refuses it; a server that refuses that
+   * question (Neptune runs no script on `graph`) is taken to have them, while a network failure of
+   * it fails the transaction and is asked again next time.
    * @throws {DeveloperError} `leyyo.graphdb.no-transactions`.
    */
   protected override async begin(native: GremlinClient): Promise<GraphNativeTransaction> {
@@ -168,7 +184,13 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
       ...this._optionsOf(options, this._library),
       session: randomUUID(),
     });
-    await session.open();
+    try {
+      await session.open();
+    } catch (e) {
+      // A session that could not open is closed too, so its socket never stays behind.
+      await session.close().catch(() => undefined);
+      throw e;
+    }
     let isClosed = false;
     const end = async (script: string): Promise<void> => {
       if (isClosed) {
@@ -193,34 +215,54 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     if (!(e instanceof Error)) {
       return undefined;
     }
-    const byMessage = MESSAGES.find(([pattern]) => pattern.test(e.message))?.[1];
     const status = 'statusCode' in e && typeof e.statusCode === 'number' ? e.statusCode : undefined;
     if (status !== undefined) {
-      return status === 401 || status === 407
-        ? GraphAuthenticationError
-        : (byMessage ?? STATUSES[status]);
+      // The status first: only a server error that carries the provider's exception is read by
+      // its message.
+      const byStatus = STATUSES[status];
+      if (byStatus !== undefined) {
+        return byStatus;
+      }
+      return status in SERVER_STATUSES
+        ? (this._byMessage(e) ?? SERVER_STATUSES[status])
+        : undefined;
     }
     const code = 'code' in e && typeof e.code === 'string' ? e.code : undefined;
     if (code !== undefined && NETWORK_CODES.has(code)) {
       return GraphUnavailableError;
     }
-    return byMessage;
+    return this._byMessage(e);
   }
 
-  /** Whether the graph of the client has transactions; asked once, a refusal taken as yes. */
+  /** The class of a provider's exception named in the message. */
+  private _byMessage(e: Error): GraphErrorClass | undefined {
+    return MESSAGES.find(([pattern]) => pattern.test(e.message))?.[1];
+  }
+
+  /**
+   * Whether the graph of the client has transactions; the answer is kept for the client. A server
+   * that refuses the script (it answers with a status) is taken to have them; a failure without an
+   * answer (the network) is thrown and never kept, so the next transaction asks again.
+   */
   private _transactional(native: GremlinClient): Promise<boolean> {
     let known = this._hasTransactions.get(native);
     if (known === undefined) {
-      known = native
-        .submit('graph.features().graph().supportsTransactions()')
-        .then((result) => (result as gremlin.driver.ResultSet).first() !== false)
-        .catch(() => true);
+      known = native.submit('graph.features().graph().supportsTransactions()').then(
+        (result) => (result as gremlin.driver.ResultSet).first() !== false,
+        (e: unknown) => {
+          if (typeof e === 'object' && e !== null && 'statusCode' in e) {
+            return true;
+          }
+          this._hasTransactions.delete(native);
+          throw e;
+        },
+      );
       this._hasTransactions.set(native, known);
     }
     return known;
   }
 
-  /** The client options: `.gremlin(...)` with the options of `.graph(...)` over it. */
+  /** The client options: `.native(...)` with the options over it. */
   private _optionsOf(
     graph: GraphdbGremlinOptions,
     own: GremlinClientOptions,
@@ -234,18 +276,8 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
               graph.password ?? '',
             ),
           };
-    if (leyyo.authenticator !== undefined && own.authenticator !== undefined) {
-      logger
-        .named(this)
-        .warn('The authenticator of .native(...) is overridden by the user of the options', {
-          database: this.name,
-        });
-    }
-    if (graph.pool !== undefined || graph.connectTimeoutMs !== undefined) {
-      logger.named(this).warn('Gremlin does not use pool and connectTimeoutMs of the options', {
-        database: this.name,
-      });
-    }
+    this.warnOverridden(own, leyyo);
+    this.warnPoolUnused(graph);
     return {
       traversalSource: graph.traversalSource ?? 'g',
       ...own,

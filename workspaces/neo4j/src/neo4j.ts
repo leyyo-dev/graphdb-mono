@@ -1,4 +1,4 @@
-import { logger, type HookSet } from '@leyyo/core';
+import type { HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -6,6 +6,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
   type GraphNativeTransaction,
@@ -39,8 +40,9 @@ const DRIVER_CODES: Readonly<Record<string, GraphErrorClass>> = {
 /** Codes of the server that win over the rules of their prefix. */
 const CODES: Readonly<Record<string, GraphErrorClass>> = {
   'Neo.ClientError.Schema.ConstraintValidationFailed': GraphConstraintError,
-  'Neo.ClientError.Transaction.TransactionTimedOut': GraphUnavailableError,
-  'Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration': GraphUnavailableError,
+  'Neo.ClientError.Transaction.TransactionTimedOut': GraphTimeoutError,
+  'Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration': GraphTimeoutError,
+  'Neo.TransientError.General.DatabaseUnavailable': GraphUnavailableError,
   'Neo.ClientError.Security.Unauthorized': GraphAuthenticationError,
   'Neo.ClientError.Security.CredentialsExpired': GraphAuthenticationError,
   'Neo.ClientError.Security.TokenExpired': GraphAuthenticationError,
@@ -48,10 +50,15 @@ const CODES: Readonly<Record<string, GraphErrorClass>> = {
   'Neo.ClientError.Database.DatabaseNotFound': GraphQueryError,
 };
 
-/** Prefixes of the codes of the server: `Neo.<classification>.<category>.`. */
+/**
+ * Prefixes of the codes of the server: `Neo.<classification>.<category>.`. A transient error of one
+ * query (out of memory, resources exhausted) is `GraphTimeoutError`, never unavailable: only a lost
+ * connection or a database that is down marks the connection down.
+ */
 const PREFIXES: readonly (readonly [string, GraphErrorClass])[] = [
   ['Neo.TransientError.Transaction.', GraphConflictError],
-  ['Neo.TransientError.', GraphUnavailableError],
+  ['Neo.TransientError.', GraphTimeoutError],
+  ['Neo.ClientError.Security.', GraphAuthenticationError],
   ['Neo.ClientError.Statement.', GraphQueryError],
   ['Neo.ClientError.Procedure.', GraphQueryError],
   ['Neo.ClientError.Schema.', GraphQueryError],
@@ -117,7 +124,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     try {
       const result = await session.run(
         query,
-        params ?? {},
+        this._paramsOf(params),
         queryTimeoutMs === undefined ? undefined : { timeout: queryTimeoutMs },
       );
       return result.records.map((r) => r.toObject() as R);
@@ -145,7 +152,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     const open = tx;
     return {
       run: async <R>(query: string, params?: GraphParams): Promise<R[]> =>
-        (await open.run(query, params ?? {})).records.map((r) => r.toObject() as R),
+        (await open.run(query, this._paramsOf(params))).records.map((r) => r.toObject() as R),
       commit: async () => {
         try {
           await open.commit();
@@ -184,8 +191,34 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   }
 
   /**
+   * The parameters as Bolt needs them: a JS number is sent as a Float, which `LIMIT $n`, `SKIP $n`,
+   * `range(...)` and integer properties refuse, so every safe integer becomes an Integer of
+   * neo4j-driver, in arrays and plain objects too. Other numbers stay Floats.
+   */
+  private _paramsOf(params: GraphParams | undefined): Record<string, unknown> {
+    return params === undefined ? {} : (this._valueOf(params) as Record<string, unknown>);
+  }
+
+  /** One parameter value with its safe integers turned into Integers. */
+  private _valueOf(value: unknown): unknown {
+    if (typeof value === 'number') {
+      return Number.isSafeInteger(value) ? neo4j.int(value) : value;
+    }
+    if (Array.isArray(value)) {
+      return value.map((v) => this._valueOf(v));
+    }
+    if (typeof value === 'object' && value !== null) {
+      const proto: unknown = Object.getPrototypeOf(value);
+      if (proto === Object.prototype || proto === null) {
+        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, this._valueOf(v)]));
+      }
+    }
+    return value;
+  }
+
+  /**
    * The driver config: `.native(...)` with the options over it. Integers come back
-   * as numbers unless `.neo4j(...)` says otherwise.
+   * as numbers unless `.native(...)` says otherwise.
    */
   private _configOf(options: GraphdbServerOptions, own: Config): Config {
     const leyyo: Config = {
@@ -194,13 +227,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
         ? {}
         : { connectionTimeout: options.connectTimeoutMs }),
     };
-    const overridden = Object.keys(leyyo).filter((k) => own[k as keyof Config] !== undefined);
-    if (overridden.length > 0) {
-      logger.named(this).warn('Options of .native(...) are overridden by the options', {
-        database: this.name,
-        options: overridden,
-      });
-    }
+    this.warnOverridden(own, leyyo);
     // Config is a class in neo4j-driver's types; its fields are plain values.
     return Object.assign({ disableLosslessIntegers: true }, own, leyyo);
   }
