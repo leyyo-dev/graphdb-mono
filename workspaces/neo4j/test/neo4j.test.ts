@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -9,21 +10,19 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
 import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j, neo4j } from '@leyyo/graphdb-neo4j';
 import { config, envSource } from '@leyyo/core';
 
 // Runs against a real server when GRAPHDB_NEO4J_URL is set (neo4j://host:7687, with GRAPHDB_NEO4J_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
-const server = graphServerOf('GRAPHDB_NEO4J');
-const url = server?.url;
+const env = testTool.envOf('GRAPHDB_NEO4J');
+const url = env['url'];
+const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('[2] Neo4j server', () => {
   graphSuite(2, {
-    attach: (name) =>
-      GraphdbNeo4j.create(name)
-        .configure(server ?? { url: '' })
-        .attach(),
+    attach: (name) => GraphdbNeo4j.create(name).configure(server).attach(),
     dialect: {
       prepare: async (db, scope) => {
         await db.execute(
@@ -58,9 +57,7 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
     });
 
     it('[2.4.1] an integer parameter is an Integer: LIMIT $limit works, a fraction stays a Float', async () => {
-      const db = GraphdbNeo4j.create('params')
-        .configure(server ?? { url: '' })
-        .attach();
+      const db = GraphdbNeo4j.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ i: number }>(
         'UNWIND range(1, $to) AS i RETURN i LIMIT $limit',

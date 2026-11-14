@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -9,21 +10,19 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
 import { ResponseTimeoutError } from 'arangojs/errors';
 import { GraphdbArango, type Database } from '@leyyo/graphdb-arango';
 
 // Runs against a real server when GRAPHDB_ARANGO_URL is set (http://host:8529, with GRAPHDB_ARANGO_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
-const server = graphServerOf('GRAPHDB_ARANGO');
-const url = server?.url;
+const env = testTool.envOf('GRAPHDB_ARANGO');
+const url = env['url'];
+const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('[2] ArangoDB server', () => {
   graphSuite(2, {
-    attach: (name) =>
-      GraphdbArango.create(name)
-        .configure(server ?? { url: '' })
-        .attach(),
+    attach: (name) => GraphdbArango.create(name).configure(server).attach(),
     dialect: {
       prepare: async (db, scope) => {
         await (db.native as Database).createCollection(scope);

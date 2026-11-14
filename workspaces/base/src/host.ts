@@ -8,13 +8,10 @@ import {
 } from '@leyyo/core';
 import { GraphUnavailableError } from './errors.ts';
 import { graphdbMetrics } from './metrics.ts';
-import { graphs, type GraphPoolImpl } from './pool.ts';
+import { healthChecks, graphs, type GraphPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = graphs as GraphPoolImpl;
-
-// Names of the health checks registered so far; a check is registered once per process.
-const checked = new Set<string>();
 
 /**
  * Puts the graph connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -65,14 +62,14 @@ export class GraphHost {
     graphdbMetrics.attach(infra.metrics);
     for (const connection of databasePool.list()) {
       const name = `graphdb-${connection.name}`;
-      if (!checked.has(name)) {
+      if (!healthChecks.has(name)) {
         infra.health.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        checked.add(name);
+        healthChecks.add(name);
       }
     }
   }

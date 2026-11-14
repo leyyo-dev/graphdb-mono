@@ -1,5 +1,7 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ServerResponse } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -10,20 +12,15 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import {
-  fakeHttpServer,
-  graphServerOf,
-  graphSuite,
-  type FakeHttpServer,
-  type GraphSuiteRow,
-} from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
 import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';
+import type { TestHttpServer } from '@leyyo/test';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real cluster when GRAPHDB_NEPTUNE_URL is set (https://host:port); with
 // GRAPHDB_NEPTUNE_REGION the requests are signed with the credentials of the AWS default chain.
 // Skipped otherwise.
-const url = graphServerOf('GRAPHDB_NEPTUNE')?.url;
-const region = process.env['GRAPHDB_NEPTUNE_REGION'];
+const { url, region } = testTool.envOf('GRAPHDB_NEPTUNE');
 
 describe.skipIf(url === undefined)('[2] Neptune cluster', () => {
   graphSuite(2, {
@@ -57,22 +54,23 @@ describe.skipIf(url === undefined)('[2] Neptune cluster', () => {
 });
 
 describe('[3.1] against a fake server', () => {
-  let fake: FakeHttpServer<URLSearchParams>;
+  let fake: TestHttpServer;
+  /** The answer to the next requests; status `0` breaks the connection while the body is sent. */
+  let reply: { status: number; body: unknown };
 
-  beforeAll(async () => {
-    fake = await fakeHttpServer((t) => new URLSearchParams(t), {
-      status: 200,
-      body: { results: [] },
+  beforeEach(async () => {
+    reply = { status: 200, body: { results: [] } };
+    fake = await vitestKit.httpServer((_request, response) => {
+      if (reply.status !== 0) {
+        return reply;
+      }
+      breakBody(response);
+      return undefined;
     });
-  });
-
-  afterAll(async () => {
-    await fake.close();
   });
 
   afterEach(() => {
     graphs.$testReset();
-    fake.reset();
   });
 
   const credentials = () =>
@@ -81,12 +79,13 @@ describe('[3.1] against a fake server', () => {
   it('[3.1.1] sends the query and its parameters as a form, unsigned without IAM', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
-    fake.reply = { status: 200, body: { results: [{ n: 7 }] } };
+    reply = { status: 200, body: { results: [{ n: 7 }] } };
     expect(await db.execute('RETURN $n AS n', { n: 7 })).toEqual({ rows: [{ n: 7 }] });
     const last = fake.requests.at(-1);
+    const form = new URLSearchParams(last?.text);
     expect(last?.path).toBe('/openCypher');
-    expect(last?.body.get('query')).toBe('RETURN $n AS n');
-    expect(JSON.parse(last?.body.get('parameters') ?? '')).toEqual({ n: 7 });
+    expect(form.get('query')).toBe('RETURN $n AS n');
+    expect(JSON.parse(form.get('parameters') ?? '')).toEqual({ n: 7 });
     expect(last?.headers.authorization).toBeUndefined();
   });
 
@@ -119,11 +118,8 @@ describe('[3.1] against a fake server', () => {
       ['InternalFailureException', 500, GraphDatabaseError],
     ];
     for (const [code, status, cls] of cases) {
-      fake.reply = { status, body: { code, detailedMessage: 'failed', requestId: 'r-1' } };
-      const error = await db.execute('RETURN 1').then(
-        () => undefined,
-        (e: unknown) => e,
-      );
+      reply = { status, body: { code, detailedMessage: 'failed', requestId: 'r-1' } };
+      const error = await testTool.rejectionOf(db.execute('RETURN 1'));
       expect(error, String(code)).toBeInstanceOf(cls);
       expect((error as GraphDatabaseError).params).toMatchObject({ op: 'execute' });
     }
@@ -131,10 +127,7 @@ describe('[3.1] against a fake server', () => {
 
   it('[3.1.4] a cluster that cannot be reached stops connect', async () => {
     const db = GraphdbNeptune.create().configure({ url: 'http://127.0.0.1:1' }).attach();
-    const error = await db.connect().then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(db.connect());
     expect(error).toBeInstanceOf(GraphUnavailableError);
     expect((error as GraphUnavailableError).params).toMatchObject({ op: 'connect' });
   });
@@ -156,8 +149,8 @@ describe('[3.1] against a fake server', () => {
       [undefined, 504],
     ];
     for (const [code, status] of cases) {
-      fake.reply = { status, body: { code, detailedMessage: 'failed' } };
-      const error = await db.execute('RETURN 1').catch((e: unknown) => e);
+      reply = { status, body: { code, detailedMessage: 'failed' } };
+      const error = await testTool.rejectionOf(db.execute('RETURN 1'));
       expect(error, `${String(code)} ${String(status)}`).toBeInstanceOf(GraphTimeoutError);
       expect(error).not.toBeInstanceOf(GraphUnavailableError);
     }
@@ -166,8 +159,8 @@ describe('[3.1] against a fake server', () => {
   it('[3.1.7] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
-    fake.reply = { status: 0, body: undefined };
-    const error = await db.execute('RETURN 1').catch((e: unknown) => e);
+    reply = { status: 0, body: undefined };
+    const error = await testTool.rejectionOf(db.execute('RETURN 1'));
     expect(error).toBeInstanceOf(GraphUnavailableError);
     expect((error as GraphUnavailableError).params).toMatchObject({ op: 'execute' });
   });
@@ -194,3 +187,10 @@ describe('[3.2] config', () => {
     });
   });
 });
+
+/** Starts a JSON answer and breaks the connection while its body is sent. */
+function breakBody(response: ServerResponse): void {
+  response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+  response.write('{"results":');
+  setImmediate(() => response.destroy());
+}

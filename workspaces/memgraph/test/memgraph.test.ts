@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import {
   GraphConflictError,
   GraphConstraintError,
@@ -8,22 +9,20 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
 import { GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
 import { GRAPHDB_MEMGRAPH_CONFIG, GraphdbMemgraph } from '@leyyo/graphdb-memgraph';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';
 
 // Runs against a real server when GRAPHDB_MEMGRAPH_URL is set (bolt://host:7687, with GRAPHDB_MEMGRAPH_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
-const server = graphServerOf('GRAPHDB_MEMGRAPH');
-const url = server?.url;
+const env = testTool.envOf('GRAPHDB_MEMGRAPH');
+const url = env['url'];
+const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('[2] Memgraph server', () => {
   graphSuite(2, {
-    attach: (name) =>
-      GraphdbMemgraph.create(name)
-        .configure(server ?? { url: '' })
-        .attach(),
+    attach: (name) => GraphdbMemgraph.create(name).configure(server).attach(),
     dialect: {
       prepare: async (db, scope) => {
         await db.execute(`CREATE CONSTRAINT ON (n:${scope}) ASSERT n.id IS UNIQUE`);
@@ -56,9 +55,7 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
     });
 
     it('[2.4.1] an integer parameter is an Integer: LIMIT $limit works', async () => {
-      const db = GraphdbMemgraph.create('params')
-        .configure(server ?? { url: '' })
-        .attach();
+      const db = GraphdbMemgraph.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ i: number }>(
         'UNWIND range(1, $to) AS i RETURN i LIMIT $limit',

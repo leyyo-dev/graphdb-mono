@@ -63,10 +63,15 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Test runs are quiet: console output shows only for failing tests.
 - The memory graph of `@leyyo/graphdb/testing` (`GraphdbMemory`, `prv.6.8`) runs the shared
   suite always, without a server.
+- The shared helpers come from `@leyyo/core/testing` (`testTool`: config sources, `codeOf`,
+  `rejectionOf`, `flush`, a recording transport, `envOf`) and `@leyyo/test/vitest`
+  (`guardSuite` for every `guard.test.ts`, `dataSourceContractSuite` for the contract of the area
+  in `workspaces/base/test/contract.test.ts`, `vitestKit.httpServer`); they are dev dependencies of
+  the root. The contract runs through the fake driver of the base (`test/fake.ts`); the pool's `$testReset` also forgets the health checks the host registered.
 - Every driver runs the shared suite of `@leyyo/graphdb/testing` (`graphSuite`) when its own keys
-  are set (`dsr.7.1`; `graphServerOf('GRAPHDB_NEO4J')` reads `_URL`, `_USER`, `_PASSWORD`,
-  `_DATABASE`) and is skipped otherwise; each also has tests without a server (error mapping, a
-  fake HTTP server for ArcadeDB and Neptune). Their values are in the "Env" blocks of the Docker
+  are set (`dsr.7.1`; `testTool.envOf('GRAPHDB_NEO4J')` reads `_URL`, `_USER`, `_PASSWORD`,
+  `_DATABASE`) and is skipped otherwise; each also has tests without a server (error mapping,
+  `vitestKit.httpServer` as the server of ArcadeDB and Neptune). Their values are in the "Env" blocks of the Docker
   catalog:
   | Keys                                                            | Local container |
   | --------------------------------------------------------------- | --------------- |
@@ -84,6 +89,4 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 ## Before committing
 
-`npm run check` must pass. Every commit raises the version, the same in every workspace:
-`leyyo commit "<message>"` raises the build number when needed. The pre-commit hook
-(`leyyo guard`) refuses a commit whose version is not greater than the one in `HEAD`.
+`npm run check` must pass. Packages version on their own: every commit raises the version of each package it changes and leaves the others as they are. Stage the files (`git add`), then `leyyo commit "<message>"` raises the build number of the changed packages when needed (`leyyo bump minor -w <workspace>` and the like for a bigger step). The pre-commit hook (`leyyo guard`) refuses a commit that leaves a changed package at its version in `HEAD` or moves the version of a package that did not change.

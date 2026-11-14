@@ -168,9 +168,9 @@ of `GraphdbBase` log the settings a driver takes over from `.native(...)` or doe
 (ArcadeDB, Neptune): timeout, body read and errors mapped in one place.
 
 `@leyyo/graphdb/testing` has `GraphdbMemory` (for tests of code that uses a graph database),
-`graphSuite`, the tests every driver passes (the memory graph passes them too), `graphServerOf`,
-the server of a driver's tests from its keys, and `fakeHttpServer`, a local JSON server for the
-tests of a driver over HTTP.
+and `graphSuite`, the tests every driver passes (the memory graph passes them too). A driver's
+tests read their server from its keys with `testTool.envOf('GRAPHDB_NEO4J')` of
+`@leyyo/core/testing`, and a fake HTTP server is `vitestKit.httpServer(...)` of `@leyyo/test`.
 
 ```ts
 import { GraphdbMemory } from '@leyyo/graphdb/testing';

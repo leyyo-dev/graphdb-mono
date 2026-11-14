@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -10,14 +11,15 @@ import {
   graphs,
   type GraphExecutor,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
 import { dgraph, GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';
 
 // Runs against a real server when GRAPHDB_DGRAPH_URL is set (dgraph://host:9080, with GRAPHDB_DGRAPH_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
-const server = graphServerOf('GRAPHDB_DGRAPH');
-const url = server?.url;
+const env = testTool.envOf('GRAPHDB_DGRAPH');
+const url = env['url'];
+const server = { ...env, url: url ?? '' };
 
 /** The client of a connection. */
 const clientOf = (db: GraphExecutor) => (db as GraphdbDgraph).native;
@@ -39,10 +41,7 @@ async function mutate(db: GraphExecutor, query: string, nquads: string): Promise
 
 describe.skipIf(url === undefined)('[2] Dgraph server', () => {
   graphSuite(2, {
-    attach: (name) =>
-      GraphdbDgraph.create(name)
-        .configure(server ?? { url: '' })
-        .attach(),
+    attach: (name) => GraphdbDgraph.create(name).configure(server).attach(),
     dialect: {
       prepare: async (db, scope) => {
         const op = new dgraph.Operation();
@@ -92,9 +91,7 @@ describe.skipIf(url === undefined)('[2] Dgraph server', () => {
     });
 
     it('[2.4.1] declared parameters are passed as strings', async () => {
-      const db = GraphdbDgraph.create('params')
-        .configure(server ?? { url: '' })
-        .attach();
+      const db = GraphdbDgraph.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ q: { uid: string }[] }>(
         'query q($id: string) { q(func: uid($id)) { uid } }',

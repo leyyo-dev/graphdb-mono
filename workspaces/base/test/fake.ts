@@ -1,3 +1,4 @@
+import type { HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -6,6 +7,7 @@ import {
   GraphdbSetup,
   GraphTimeoutError,
   GraphUnavailableError,
+  type GraphdbHook,
   type GraphdbServerOptions,
   type GraphNativeTransaction,
   type GraphdbSettings,
@@ -53,7 +55,7 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
   static create(name?: string): GraphdbSetup<FakeDatabase, GraphdbServerOptions> {
     return new GraphdbSetup<FakeDatabase, GraphdbServerOptions>(
       name,
-      (settings, n) => new FakeDatabase(n, settings),
+      (settings, n, _library, hooks) => new FakeDatabase(n, settings, hooks),
       undefined,
     );
   }
@@ -61,8 +63,9 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
   protected constructor(
     name: string,
     settings: GraphdbSettings<GraphdbServerOptions, GraphdbServerOptions>,
+    hooks?: HookSet<GraphdbHook>,
   ) {
-    super('fake', name, settings);
+    super('fake', name, settings, undefined, hooks);
   }
 
   protected open(): Promise<FakeClient> {
@@ -122,7 +125,7 @@ export class OtherDatabase extends FakeDatabase {
   static override create(name?: string): GraphdbSetup<FakeDatabase, GraphdbServerOptions> {
     return new GraphdbSetup<FakeDatabase, GraphdbServerOptions>(
       name,
-      (settings, n) => new OtherDatabase(n, settings),
+      (settings, n, _library, hooks) => new OtherDatabase(n, settings, hooks),
       undefined,
     );
   }

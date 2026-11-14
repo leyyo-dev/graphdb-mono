@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -9,13 +10,14 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow, graphServerOf } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
 import { GraphdbGremlin, gremlin } from '@leyyo/graphdb-gremlin';
 
 // Runs against a real server when GRAPHDB_GREMLIN_URL is set (ws://host:8182/gremlin, with GRAPHDB_GREMLIN_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
-const server = graphServerOf('GRAPHDB_GREMLIN');
-const url = server?.url;
+const env = testTool.envOf('GRAPHDB_GREMLIN');
+const url = env['url'];
+const server = { ...env, url: url ?? '' };
 
 /** A vertex id of the scope: TinkerGraph refuses a second vertex of the same id. */
 const vertexId = (scope: string, id: number): number =>
@@ -23,10 +25,7 @@ const vertexId = (scope: string, id: number): number =>
 
 describe.skipIf(url === undefined)('[2] Gremlin server', () => {
   graphSuite(2, {
-    attach: (name) =>
-      GraphdbGremlin.create(name)
-        .configure(server ?? { url: '' })
-        .attach(),
+    attach: (name) => GraphdbGremlin.create(name).configure(server).attach(),
     dialect: {
       cleanup: async (db, scope) => {
         await db.execute('g.V().hasLabel(lbl).drop()', { lbl: scope });
@@ -63,14 +62,12 @@ describe.skipIf(url === undefined)('[2] Gremlin server', () => {
 });
 
 // A graph with transactions: GRAPHDB_GREMLIN_TX_URL (my-gremlin-tx, TinkerTransactionGraph).
-const txServer = graphServerOf('GRAPHDB_GREMLIN_TX');
+const txEnv = testTool.envOf('GRAPHDB_GREMLIN_TX');
+const txServer = { ...txEnv, url: txEnv['url'] ?? '' };
 
-describe.skipIf(txServer?.url === undefined)('[4] Gremlin server with transactions', () => {
+describe.skipIf(txEnv['url'] === undefined)('[4] Gremlin server with transactions', () => {
   graphSuite(4, {
-    attach: (name) =>
-      GraphdbGremlin.create(name)
-        .configure(txServer ?? { url: '' })
-        .attach(),
+    attach: (name) => GraphdbGremlin.create(name).configure(txServer).attach(),
     dialect: {
       cleanup: async (db, scope) => {
         await db.execute('g.V().hasLabel(lbl).drop()', { lbl: scope });
@@ -223,15 +220,13 @@ describe('[3.2] sessions without a server', () => {
   });
 });
 
-describe.skipIf(txServer?.url === undefined)('[5.1] sessions', () => {
+describe.skipIf(txEnv['url'] === undefined)('[5.1] sessions', () => {
   afterEach(() => {
     graphs.$testReset();
   });
 
   it('[5.1.1] a write of a transaction is seen inside it, outside only once committed', async () => {
-    const db = GraphdbGremlin.create('gremlin-tx-isolation')
-      .configure(txServer ?? { url: '' })
-      .attach();
+    const db = GraphdbGremlin.create('gremlin-tx-isolation').configure(txServer).attach();
     await db.connect();
     const label = `iso${String(Date.now())}`;
     const count = async (executor: Pick<typeof db, 'execute'>): Promise<number> =>

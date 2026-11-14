@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   GraphConstraintError,
   GraphHost,
@@ -95,12 +95,9 @@ describe('[6.4] memory graph', () => {
   });
 
   it('[6.4.2] refuses every query with a developer error', async () => {
-    const error = await db.execute('MATCH (n) RETURN n').then(
-      () => undefined,
-      (e: unknown) => e,
+    expect(await testTool.rejectionCodeOf(db.execute('MATCH (n) RETURN n'))).toBe(
+      'leyyo.graphdb.memory.no-query',
     );
-    expect(error).toBeInstanceOf(DeveloperError);
-    expect((error as DeveloperError).code).toBe('leyyo.graphdb.memory.no-query');
   });
 
   it('[6.4.3] finds nodes by label and properties, and gives copies', () => {
@@ -175,14 +172,7 @@ describe('[6.4] memory graph', () => {
     graph.addUnique('Person', 'email');
     const bob = graph.addNode('Person', { email: 'b@x' });
     graph.addNode('City', { email: 'a@x' });
-    const error = (() => {
-      try {
-        graph.addNode('Person', { email: 'a@x' });
-      } catch (e) {
-        return e;
-      }
-      return undefined;
-    })();
+    const error = testTool.errorOf(() => graph.addNode('Person', { email: 'a@x' }));
     expect(error).toBeInstanceOf(GraphConstraintError);
     expect((error as GraphConstraintError).params).toMatchObject({
       database: 'social',
