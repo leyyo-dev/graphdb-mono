@@ -33,7 +33,7 @@ Graph databases of the Leyyo platform for Node.js: the graph base and its driver
 named, set up the same way for every database, opens at bootstrap and closes at shutdown, and is
 injected into services. It runs a query in the database's own language with `execute`; everything
 else goes through the library's own client (`native`). Errors of every library come out as the
-same error classes. All workspaces share one version. The design is in `docs/design.md`.
+same error classes. Each workspace versions on its own. The design is in `docs/design.md`.
 
 | Workspace | Folder                | Package                   | What it is                                              |
 | --------- | --------------------- | ------------------------- | ------------------------------------------------------- |
