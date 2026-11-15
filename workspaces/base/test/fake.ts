@@ -50,6 +50,10 @@ function isFakeLibraryError(e: unknown): e is FakeLibraryError {
 export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> {
   /** When set, `open` fails with it. */
   failOpen: Error | undefined;
+  /** When set, `open` waits for it. */
+  openGate: Promise<void> | undefined;
+  /** Every client `open` made, in order. */
+  readonly opened: FakeClient[] = [];
 
   protected readonly pingQuery = 'PING';
 
@@ -69,11 +73,14 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
     super('fake', name, settings, undefined, hooks);
   }
 
-  protected open(): Promise<FakeClient> {
+  protected async open(): Promise<FakeClient> {
     if (this.failOpen !== undefined) {
-      return Promise.reject(this.failOpen);
+      throw this.failOpen;
     }
-    return Promise.resolve({ calls: [], isClosed: false });
+    await this.openGate;
+    const client: FakeClient = { calls: [], isClosed: false };
+    this.opened.push(client);
+    return client;
   }
 
   protected shut(native: FakeClient): Promise<void> {

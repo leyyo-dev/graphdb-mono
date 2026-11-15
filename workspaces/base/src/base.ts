@@ -15,7 +15,7 @@ import { GraphUnavailableError } from './graph-unavailable.error.ts';
 import { graphdbHooks, type GraphdbHook } from './hooks.ts';
 import { graphdbMetrics, type GraphOperation } from './metrics.ts';
 import type { GraphAuthenticationError } from './graph-authentication.error.ts';
-import type { GraphTimeoutError } from './graph-timeout.error.ts';
+import { GraphTimeoutError } from './graph-timeout.error.ts';
 import type { GraphQuotaError } from './graph-quota.error.ts';
 import type { GraphQueryError } from './graph-query.error.ts';
 
@@ -144,6 +144,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   private _graphdbLeyyo: GraphdbBaseLeyyo<O> | undefined;
   private _native: N | undefined;
   private _graphdbOpenedAt = 0;
+  /** The open in flight, so a second `connect` shares it and `close` waits for it. */
+  private _connecting: Promise<void> | undefined;
 
   /**
    * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
@@ -284,19 +286,38 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open. Once open, the hooks are told (`opened`): the connection's own, else
-   * those of `graphs.hook(...)` and `sourceHooks`.
-   * @throws {GraphUnavailableError} and the other error classes, mapped from the library's error.
+   * nothing when it is open; a second call while one is in flight shares it. Opening takes at most
+   * the query ceiling (`queryTimeoutMs`, 5 minutes by default, `0` turns it off), since it ends with
+   * a check of the database; a client that opens later is closed. Once open, the hooks are told
+   * (`opened`): the connection's own, else those of `graphs.hook(...)` and `sourceHooks`.
+   * @throws {GraphUnavailableError}, {GraphTimeoutError} and the other error classes, mapped from
+   * the library's error.
    */
   async connect(): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
+    if (this._connecting !== undefined) {
+      return this._connecting;
+    }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
+    const connecting = this._open();
+    this._connecting = connecting;
+    try {
+      await connecting;
+    } finally {
+      if (this._connecting === connecting) {
+        this._connecting = undefined;
+      }
+    }
+  }
+
+  /** Opens the client within its ceiling, then tells the hooks; `connect` keeps it in flight. */
+  private async _open(): Promise<void> {
     await this._measureOperation('connect', async () => {
       try {
-        this._native = await this.open();
+        this._native = await this._openWithin();
       } catch (e) {
         throw this.mapError(e, 'connect');
       }
@@ -315,11 +336,54 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. The
-   * hooks are told (`closed`), also when the library fails to close it.
+   * The client of `open`, or a `GraphTimeoutError` when it takes longer than the query ceiling;
+   * a client that arrives after it is closed, and its failure dropped.
+   */
+  private async _openWithin(): Promise<N> {
+    const opening = this.open();
+    const timeoutMs = this.queryTimeoutOf(this.resolved());
+    if (timeoutMs === undefined) {
+      return opening;
+    }
+    let isLate = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ceiling = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        isLate = true;
+        reject(new GraphTimeoutError({ database: this.name, op: 'connect' }));
+      }, timeoutMs);
+    });
+    // A client that arrives after the ceiling is closed; a late failure has nobody to tell.
+    void opening.then(
+      (native) => {
+        if (isLate) {
+          this.shut(native).catch((e: unknown) => {
+            logger.named(this).warn('A graph client that opened too late failed to close', e, {
+              database: this.name,
+            });
+          });
+        }
+      },
+      () => undefined,
+    );
+    try {
+      return await Promise.race([opening, ceiling]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. An
+   * open still in flight is waited for and its client closed, so none is left behind. The hooks are
+   * told (`closed`), also when the library fails to close it.
    * @throws {GraphDatabaseError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
+    if (this._connecting !== undefined) {
+      // Its failure belongs to the caller of `connect`; there is nothing to close then.
+      await this._connecting.catch(() => undefined);
+    }
     const native = this._native;
     if (native === undefined) {
       return;

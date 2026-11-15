@@ -1,6 +1,6 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { Injectable } from '@leyyo/core';
+import { Injectable, logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphConflictError,
@@ -8,6 +8,7 @@ import {
   GraphDatabaseError,
   GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS,
   GraphHost,
+  GraphTimeoutError,
   GraphUnavailableError,
   graphs,
   InjectGraph,
@@ -55,6 +56,63 @@ describe('[3.3] host', () => {
       database: 'broken',
       op: 'connect',
     });
+  });
+
+  test('[3.3.4] close waits for an open in flight and closes its client; a second connect shares it', async () => {
+    const db = FakeDatabase.create('slow').configure(URL).attach();
+    let release = (): void => undefined;
+    db.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const connecting = db.connect();
+    const second = db.connect();
+    const closing = db.close();
+    release();
+    await Promise.all([connecting, second, closing]);
+    assert.equal(db.opened.length, 1);
+    assert.equal(db.opened[0]?.isClosed, true);
+    assert.equal(db.isConnected, false);
+  });
+
+  test('[3.3.5] an open over the query ceiling fails with GraphTimeoutError; its late client is closed', async () => {
+    const db = FakeDatabase.create('stuck')
+      .configure({ ...URL, queryTimeoutMs: 20 })
+      .attach();
+    let release = (): void => undefined;
+    db.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const error = await testTool.rejectionOf(db.connect());
+    assert.ok(error instanceof GraphTimeoutError);
+    testMatch.like(error.params, { database: 'stuck', op: 'connect' });
+    assert.equal(db.isConnected, false);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(db.opened.length, 1);
+    assert.equal(db.opened[0]?.isClosed, true);
+    assert.equal(db.isConnected, false);
+  });
+
+  test('[3.3.6] a connection that fails to close is logged as a warning; the others still close', async () => {
+    const one = FakeDatabase.create('one').configure(URL).attach();
+    const two = FakeDatabase.create('two').configure(URL).attach();
+    const host = new GraphHost();
+    await host.connect();
+    const broken = new GraphDatabaseError({ database: 'one', op: 'close' });
+    vi.spyOn(one, 'close').mockRejectedValue(broken);
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    try {
+      await host.close();
+    } finally {
+      vi.restoreAllMocks();
+    }
+    assert.equal(two.isConnected, false);
+    testMatch.same(warn.mock.calls, [
+      ['A graph connection failed to close', broken, { database: 'one' }],
+    ]);
   });
 });
 

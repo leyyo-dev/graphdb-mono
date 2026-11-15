@@ -161,7 +161,8 @@ Every driver is `Graphdb{Driver}` and extends `GraphdbBase`; its setup takes one
 optional `.native(...)` with the library's own options, and `.attach()`. The name is `main` without
 one; another name reads `GRAPHDB_{DRIVER}_{NAME}_*`. The server's options are the same for every
 driver (`GraphdbServerOptions`: `url`, `database`, `user`, `password`, `pool`, `connectTimeoutMs`,
-`queryTimeoutMs`), and a driver's config extends `GraphdbServerConfig` (`GRAPHDB_{DRIVER}_URL`, ...).
+`queryTimeoutMs`; 5 minutes by default, `0` turns it off, and it bounds opening the connection
+too), and a driver's config extends `GraphdbServerConfig` (`GRAPHDB_{DRIVER}_URL`, ...).
 
 What drivers share lives in the base: `warnOverridden(native, leyyo)` and `warnPoolUnused(options)`
 of `GraphdbBase` log the settings a driver takes over from `.native(...)` or does not use, and

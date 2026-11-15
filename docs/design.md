@@ -129,7 +129,12 @@ As in sql-mono: lazy accessors, a missing connection or one of another class is 
 `DeveloperError` on first access. `GraphHost` is `@Injectable`, joins the application when
 `@leyyo/graphdb` is imported, opens every connection at bootstrap (one that fails stops the
 start; opening verifies the connection: `verifyConnectivity`, a version call, ...) and closes them
-at shutdown.
+at shutdown; a connection that fails to close is logged as a warning and the others still close.
+An open in flight is shared by a second `connect` (a probe) and waited for by `close`, which then
+closes its client, so a shutdown during a probe leaves no client open (wave 4, 2026-11-16).
+Opening takes at most the query ceiling (`queryTimeoutMs`, 5 minutes by default, `0` off,
+`dsr.10.3`): it ends with a check of the database, and arangojs, dgraph and the HTTP drivers have no
+connect limit of their own; a client that opens after it is closed.
 
 ## 7. The connection
 

@@ -33,11 +33,18 @@ export interface GraphHttpAnswer {
 }
 
 /** Sends the JSON requests of the drivers with a client of their own, all the same way. */
-export class GraphHttp {
+export interface GraphHttp {
   /**
    * Posts a request and reads its JSON. Everything that fails, the body read included, is thrown
    * through `request.mapError`.
    */
+  post(request: GraphHttpRequest): Promise<GraphHttpAnswer>;
+}
+
+/**
+ *
+ */
+class GraphHttpImpl implements GraphHttp {
   async post(request: GraphHttpRequest): Promise<GraphHttpAnswer> {
     let response: Response;
     let text: string;
@@ -78,5 +85,12 @@ export class GraphHttp {
   }
 }
 
+/**
+ * The class behind `graphHttp`, kept under its old name so code written against the former class
+ * export still compiles and runs. New code uses the instance `graphHttp` and the interface
+ * `GraphHttp`; the value goes away in the next major.
+ */
+export const GraphHttp: new () => GraphHttp = GraphHttpImpl;
+
 /** The HTTP requests of the drivers with a client of their own. */
-export const graphHttp = new GraphHttp();
+export const graphHttp: GraphHttp = new GraphHttpImpl();
