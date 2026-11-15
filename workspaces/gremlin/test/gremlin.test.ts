@@ -1,4 +1,6 @@
+import { createServer, type Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -6,12 +8,18 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
-import { GraphdbGremlin, gremlin } from '@leyyo/graphdb-gremlin';
+import {
+  GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS,
+  GraphdbGremlin,
+  GraphdbGremlinConfig,
+  gremlin,
+} from '@leyyo/graphdb-gremlin';
 
 // Runs against a real server when GRAPHDB_GREMLIN_URL is set (ws://host:8182/gremlin, with GRAPHDB_GREMLIN_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
@@ -129,6 +137,10 @@ describe('[3.1] error mapping', () => {
         Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
         GraphUnavailableError,
       ],
+      [
+        Object.assign(new Error('getaddrinfo EAI_AGAIN db'), { code: 'EAI_AGAIN' }),
+        GraphUnavailableError,
+      ],
     ];
     for (const [error, cls] of cases) {
       expect(db.mapError(error), error.message).toBeInstanceOf(cls);
@@ -148,7 +160,7 @@ describe('[3.1] error mapping', () => {
       [responseError(597, 'conflict is not defined'), GraphQueryError],
       [responseError(498, 'duplicate binding: lock'), GraphQueryError],
       [responseError(403, 'Vertex already exists'), GraphAuthenticationError],
-      [responseError(429, 'throttled'), GraphTimeoutError],
+      [responseError(429, 'throttled'), GraphQuotaError],
       [responseError(595, 'fail step'), GraphDatabaseError],
       [responseError(597, 'PermanentLockingException: lock expired'), GraphConflictError],
       [responseError(500, 'Conflict: element modified in another transaction'), GraphConflictError],
@@ -242,6 +254,146 @@ describe.skipIf(txEnv['url'] === undefined)('[5.1] sessions', () => {
       expect(await count(db)).toBe(1);
     } finally {
       await db.execute('g.V().hasLabel(lbl).drop()', { lbl: label });
+    }
+  });
+});
+
+describe('[3.3] request timeout', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    config.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  const never = (): Promise<never> => new Promise<never>(() => undefined);
+
+  it('[3.3.1] GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS is 60000 by default and read from the config', () => {
+    expect(GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS).toBe(60_000);
+    config.load({ sources: [testTool.source({ GRAPHDB_GREMLIN_URL: 'ws://db:8182/gremlin' })] });
+    expect(config.get(GraphdbGremlinConfig).requestTimeoutMs).toBe(60_000);
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({
+          GRAPHDB_GREMLIN_URL: 'ws://db:8182/gremlin',
+          GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS: '250',
+        }),
+      ],
+    });
+    expect(config.get(GraphdbGremlinConfig).requestTimeoutMs).toBe(250);
+  });
+
+  it('[3.3.2] a request without an answer fails in time with GraphTimeoutError; the client is replaced', async () => {
+    const proto = gremlin.driver.Client.prototype;
+    vi.spyOn(proto, 'open').mockResolvedValue(undefined);
+    const closes = vi.spyOn(proto, 'close').mockResolvedValue(undefined);
+    const lost = new Set<unknown>();
+    const submits = vi.spyOn(proto, 'submit').mockImplementation(function (this: unknown) {
+      return lost.has(this)
+        ? (never() as never)
+        : (Promise.resolve(new gremlin.driver.ResultSet([1])) as never);
+    });
+    const db = GraphdbGremlin.create('lost')
+      .configure({ url: 'ws://127.0.0.1:1/gremlin', requestTimeoutMs: 100 })
+      .attach();
+    await db.connect();
+    const first = db.native;
+    lost.add(first);
+    const startedAt = Date.now();
+    const error = await testTool.rejectionOf(() => db.execute('g.V().count()'));
+    expect(error).toBeInstanceOf(GraphTimeoutError);
+    expect(error).not.toBeInstanceOf(GraphUnavailableError);
+    expect(Date.now() - startedAt).toBeLessThan(1000);
+    expect(db.native).not.toBe(first);
+    expect(closes.mock.contexts).toContain(first);
+    submits.mockClear();
+    await expect(db.execute('g.V().count()')).resolves.toEqual({ rows: [1] });
+    expect(submits.mock.contexts[0]).toBe(db.native);
+  });
+
+  it('[3.3.3] the ping, the transactions question and a commit are bounded too', async () => {
+    const proto = gremlin.driver.Client.prototype;
+    vi.spyOn(proto, 'open').mockResolvedValue(undefined);
+    vi.spyOn(proto, 'close').mockResolvedValue(undefined);
+    let isLost = false;
+    vi.spyOn(proto, 'submit').mockImplementation((script) => {
+      if (isLost || String(script) === 'g.tx().commit()') {
+        return never() as never;
+      }
+      return Promise.resolve(new gremlin.driver.ResultSet([true])) as never;
+    });
+    const db = GraphdbGremlin.create('bounded')
+      .configure({ url: 'ws://127.0.0.1:1/gremlin', requestTimeoutMs: 100 })
+      .attach();
+    await db.connect();
+    await expect(db.transaction(() => Promise.resolve(1))).rejects.toBeInstanceOf(
+      GraphTimeoutError,
+    );
+    isLost = true;
+    await expect(db.ping()).rejects.toBeInstanceOf(GraphTimeoutError);
+    await expect(db.transaction(() => Promise.resolve(1))).rejects.toBeInstanceOf(
+      GraphTimeoutError,
+    );
+  });
+
+  it('[3.3.4] the request timeout is never shorter than queryTimeoutMs and 5 seconds; 0 is off', async () => {
+    const proto = gremlin.driver.Client.prototype;
+    vi.spyOn(proto, 'open').mockResolvedValue(undefined);
+    vi.spyOn(proto, 'close').mockResolvedValue(undefined);
+    let isLost = false;
+    vi.spyOn(proto, 'submit').mockImplementation(
+      () => (isLost ? never() : Promise.resolve(new gremlin.driver.ResultSet([1]))) as never,
+    );
+    const outcome = async (db: GraphdbGremlin): Promise<string> =>
+      Promise.race([
+        db.execute('g.V()').then(
+          () => 'answered',
+          (e: unknown) => (e instanceof GraphTimeoutError ? 'timeout' : 'failed'),
+        ),
+        new Promise<string>((resolve) =>
+          setTimeout(() => {
+            resolve('waiting');
+          }, 300),
+        ),
+      ]);
+    const slow = GraphdbGremlin.create('slow')
+      .configure({ url: 'ws://127.0.0.1:1/gremlin', requestTimeoutMs: 100, queryTimeoutMs: 1000 })
+      .attach();
+    const off = GraphdbGremlin.create('off')
+      .configure({ url: 'ws://127.0.0.1:1/gremlin', requestTimeoutMs: 0 })
+      .attach();
+    await slow.connect();
+    await off.connect();
+    isLost = true;
+    expect(await outcome(slow)).toBe('waiting');
+    expect(await outcome(off)).toBe('waiting');
+  });
+
+  it('[3.3.5] opening on a server that never answers the handshake fails in time', async () => {
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on('error', () => undefined);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    try {
+      const db = GraphdbGremlin.create('silent')
+        .configure({ url: `ws://127.0.0.1:${String(port)}/gremlin`, requestTimeoutMs: 200 })
+        .attach();
+      const startedAt = Date.now();
+      await expect(db.connect()).rejects.toBeInstanceOf(GraphTimeoutError);
+      expect(Date.now() - startedAt).toBeLessThan(2000);
+    } finally {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      );
     }
   });
 });

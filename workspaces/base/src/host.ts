@@ -6,7 +6,7 @@ import {
   OnShutdown,
   packageGuard,
 } from '@leyyo/core';
-import { GraphUnavailableError } from './errors.ts';
+import { GraphUnavailableError } from './graph-unavailable.error.ts';
 import { graphdbMetrics } from './metrics.ts';
 import { healthChecks, graphs, type GraphPoolImpl } from './pool.ts';
 

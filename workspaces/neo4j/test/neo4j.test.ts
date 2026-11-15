@@ -6,6 +6,7 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   graphs,
@@ -119,8 +120,10 @@ describe('[3.1] error mapping', () => {
       ['Neo.ClientError.Transaction.TransactionTimedOut', GraphTimeoutError],
       ['Neo.ClientError.Security.Forbidden', GraphAuthenticationError],
       ['Neo.ClientError.Security.AuthorizationExpired', GraphAuthenticationError],
-      ['Neo.TransientError.General.MemoryPoolOutOfMemoryError', GraphTimeoutError],
-      ['Neo.TransientError.Request.ResourceExhaustion', GraphTimeoutError],
+      ['Neo.TransientError.General.MemoryPoolOutOfMemoryError', GraphQuotaError],
+      ['Neo.TransientError.Request.ResourceExhaustion', GraphQuotaError],
+      ['Neo.TransientError.General.OutOfMemoryError', GraphQuotaError],
+      ['Neo.TransientError.General.StackOverFlowError', GraphTimeoutError],
     ];
     for (const [code, cls] of cases) {
       const error = db.mapError(neo4jError(code));

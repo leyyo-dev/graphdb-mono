@@ -8,6 +8,7 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   graphs,
@@ -139,6 +140,7 @@ describe('[3.1] against a fake server', () => {
       ['com.arcadedb.server.security.ServerSecurityException', 403, GraphAuthenticationError],
       [undefined, 401, GraphAuthenticationError],
       [undefined, 503, GraphUnavailableError],
+      [undefined, 429, GraphQuotaError],
       ['com.arcadedb.exception.SomethingElse', 500, GraphDatabaseError],
     ];
     for (const [exception, status, cls] of cases) {

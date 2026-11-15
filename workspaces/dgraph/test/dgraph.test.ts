@@ -6,6 +6,7 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   graphs,
@@ -146,7 +147,7 @@ describe('[3.1] error mapping', () => {
       [grpcError(status.INTERNAL, 'Received invalid frame: expected header'), GraphDatabaseError],
       [grpcError(status.UNAVAILABLE, 'invalid response: expected 200'), GraphUnavailableError],
       [grpcError(status.CANCELLED, 'unique stream conflict'), GraphDatabaseError],
-      [grpcError(status.RESOURCE_EXHAUSTED, 'too many requests'), GraphTimeoutError],
+      [grpcError(status.RESOURCE_EXHAUSTED, 'too many requests'), GraphQuotaError],
       [grpcError(status.PERMISSION_DENIED, 'unauthorized'), GraphAuthenticationError],
       [grpcError(status.UNKNOWN, 'unexpected EOF'), GraphDatabaseError],
       [

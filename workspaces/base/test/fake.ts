@@ -5,6 +5,7 @@ import {
   GraphConstraintError,
   GraphdbBase,
   GraphdbSetup,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   type GraphdbHook,
@@ -23,7 +24,7 @@ export interface FakeClient {
 }
 
 /** The kinds of the fake library's errors. */
-type FakeKind = 'constraint' | 'conflict' | 'unavailable' | 'auth' | 'timeout' | 'other';
+type FakeKind = 'constraint' | 'conflict' | 'unavailable' | 'auth' | 'timeout' | 'quota' | 'other';
 
 /** An error of the fake library, with the kind the fake maps it by. */
 export type FakeLibraryError = Error & {
@@ -104,7 +105,9 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
             ? GraphAuthenticationError
             : e.fakeKind === 'timeout'
               ? GraphTimeoutError
-              : undefined;
+              : e.fakeKind === 'quota'
+                ? GraphQuotaError
+                : undefined;
   }
 
   protected override begin(native: FakeClient): Promise<GraphNativeTransaction> {

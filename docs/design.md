@@ -195,15 +195,16 @@ the original error is the `cause`, no class carries a code (`err.1.1`).
 | -------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
 | `GraphUnavailableError`    | `ServiceUnavailableError` | the server cannot be reached, the connection broke, no free connection in time |
 | `GraphAuthenticationError` | `BaseError` (500)         | the server refused the credentials, the signature or a grant: a setup problem  |
-| `GraphTimeoutError`        | `GatewayTimeoutError`     | one operation timed out, was killed for its runtime or throttled               |
+| `GraphTimeoutError`        | `GatewayTimeoutError`     | one operation timed out or was killed for its runtime                          |
+| `GraphQuotaError`          | `TooManyRequestsError`    | throttling, too many requests, a resource limit of the server (429)            |
 | `GraphConstraintError`     | `ConflictError`           | a uniqueness or existence constraint failed, a unique index refused a document |
 | `GraphConflictError`       | `ConflictError`           | a deadlock, a write-write conflict, an aborted transaction; retrying may help  |
 | `GraphQueryError`          | `BaseError`               | the query is wrong: syntax, unknown function or collection, wrong types        |
 | `GraphDatabaseError`       | `BaseError`               | any other failure of the database or its library                               |
 
 - Only `GraphUnavailableError` marks an optional connection down (`connections.report` of
-  `@leyyo/core` looks at `ServiceUnavailableError`); a refused grant or a timed-out query fails
-  that call only (2026-11-14).
+  `@leyyo/core` looks at `ServiceUnavailableError`); a refused grant, a timed-out or a throttled
+  query fails that call only (2026-11-14, decision 13).
 - Params: `database` (the connection name), `op` (`execute`, `connect`, `close` or what the caller
   gives `mapError`), and `constraint` when the library tells it. Never the query parameters.
 - Setup mistakes are `DeveloperError`s with `leyyo.graphdb.*` keys; their texts are in
@@ -265,3 +266,10 @@ options?)` attaches a `GraphdbHook` (`= SourceHook`) or a transport; the base te
     `graphdb.closed`), with secrets of the driver's config as digests. No graph driver shares a
     connection of another repo (Memgraph has its own config, `dsr.5.7`), so `sharedWith` is never
     set.
+13. **Throttling is a 429** (the user, 2026-11-15). Throttling, too many requests or a resource
+    limit of the server (Neptune's `ThrottlingException` and `TooManyRequestsException`, a 429 of
+    Gremlin Server, ArangoDB or ArcadeDB, Dgraph's `RESOURCE_EXHAUSTED`, Neo4j's out-of-memory and
+    `ResourceExhaustion`) is `GraphQuotaError`, a `TooManyRequestsError` (429), in every leyyo
+    package; never a 504 and never a 503. Before, it was `GraphTimeoutError` (504). A timeout stays
+    `GraphTimeoutError`; neither marks a connection down. A failed DNS lookup (`EAI_AGAIN`) is a
+    network failure like a refused connection (`GraphUnavailableError`).

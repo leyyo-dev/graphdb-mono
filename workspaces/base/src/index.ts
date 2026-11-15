@@ -15,16 +15,15 @@ export {
 } from './base.ts';
 export { GraphdbPoolConfig, GraphdbServerConfig } from './config/server-config.dto.ts';
 export type { GraphdbPoolOptions, GraphdbServerOptions } from './server.ts';
-export {
-  GraphAuthenticationError,
-  GraphConflictError,
-  GraphConstraintError,
-  GraphDatabaseError,
-  GraphQueryError,
-  GraphTimeoutError,
-  GraphUnavailableError,
-  type GraphErrorClass,
-} from './errors.ts';
+export { GraphAuthenticationError } from './graph-authentication.error.ts';
+export { GraphConflictError } from './graph-conflict.error.ts';
+export { GraphConstraintError } from './graph-constraint.error.ts';
+export { GraphDatabaseError } from './graph-database.error.ts';
+export { GraphQueryError } from './graph-query.error.ts';
+export { GraphQuotaError } from './graph-quota.error.ts';
+export { GraphTimeoutError } from './graph-timeout.error.ts';
+export { GraphUnavailableError } from './graph-unavailable.error.ts';
+export type { GraphErrorClass } from './base.ts';
 export { GraphHost } from './host.ts';
 export { GraphHttp, graphHttp, type GraphHttpAnswer, type GraphHttpRequest } from './http.ts';
 export type { GraphdbHook } from './hooks.ts';

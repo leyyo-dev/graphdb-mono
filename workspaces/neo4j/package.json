@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-neo4j",
-  "version": "4.1.20",
+  "version": "4.1.21",
   "description": "The Neo4j driver of the Leyyo graph base, on neo4j-driver (Bolt, Cypher)",
   "keywords": [
     "leyyo",

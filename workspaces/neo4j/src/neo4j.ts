@@ -6,6 +6,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
@@ -48,12 +49,17 @@ const CODES: Readonly<Record<string, GraphErrorClass>> = {
   'Neo.ClientError.Security.TokenExpired': GraphAuthenticationError,
   'Neo.ClientError.Security.AuthenticationRateLimit': GraphAuthenticationError,
   'Neo.ClientError.Database.DatabaseNotFound': GraphQueryError,
+  // A limit of the server's resources stopped the query: throttling, a 429 (2026-11-15).
+  'Neo.TransientError.General.MemoryPoolOutOfMemoryError': GraphQuotaError,
+  'Neo.TransientError.General.OutOfMemoryError': GraphQuotaError,
+  'Neo.TransientError.Request.ResourceExhaustion': GraphQuotaError,
 };
 
 /**
- * Prefixes of the codes of the server: `Neo.<classification>.<category>.`. A transient error of one
- * query (out of memory, resources exhausted) is `GraphTimeoutError`, never unavailable: only a lost
- * connection or a database that is down marks the connection down.
+ * Prefixes of the codes of the server: `Neo.<classification>.<category>.`. Another transient error
+ * of one query is `GraphTimeoutError` (out of memory and resources exhausted are
+ * `GraphQuotaError` in `CODES`), never unavailable: only a lost connection or a database that is
+ * down marks the connection down.
  */
 const PREFIXES: readonly (readonly [string, GraphErrorClass])[] = [
   ['Neo.TransientError.Transaction.', GraphConflictError],

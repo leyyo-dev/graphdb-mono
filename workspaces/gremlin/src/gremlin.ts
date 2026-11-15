@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -7,6 +7,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
@@ -15,7 +16,11 @@ import {
   type GraphdbSettings,
   type GraphdbHook,
 } from '@leyyo/graphdb';
-import { GraphdbGremlinConfig, type GraphdbGremlinOptions } from './config/gremlin.config.ts';
+import {
+  GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS,
+  GraphdbGremlinConfig,
+  type GraphdbGremlinOptions,
+} from './config/gremlin.config.ts';
 import gremlin from 'gremlin';
 
 /** The client of gremlin. */
@@ -57,7 +62,7 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   401: GraphAuthenticationError,
   403: GraphAuthenticationError,
   407: GraphAuthenticationError,
-  429: GraphTimeoutError,
+  429: GraphQuotaError,
   497: GraphQueryError,
   498: GraphQueryError,
   499: GraphQueryError,
@@ -94,7 +99,13 @@ const NETWORK_CODES = new Set([
   'EHOSTUNREACH',
   'ETIMEDOUT',
   'EPIPE',
+  'EAI_AGAIN', // a temporary failure of the DNS lookup
 ]);
+
+/** What the request timeout leaves over `queryTimeoutMs`, for the answer to travel back. */
+const QUERY_TIMEOUT_GRACE_MS = 5000;
+
+const log = logger.named('leyyo.graphdb.gremlin');
 
 /**
  * A database behind a Gremlin Server (JanusGraph, TinkerGraph, Cosmos DB, Neptune) through
@@ -134,17 +145,22 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     const options = this.resolved();
     const client = new gremlin.driver.Client(options.url, this._optionsOf(options, this._library));
     try {
-      await client.open();
-      await client.submit(this.pingQuery);
+      await this._timed('connect', () => client.open());
+      await this._timed('connect', () => client.submit(this.pingQuery));
     } catch (e) {
-      await client.close().catch(() => undefined);
+      this._drop(client);
       throw e;
     }
     return client;
   }
 
   protected async shut(native: GremlinClient): Promise<void> {
-    await native.close();
+    await this._timed('close', () => native.close()).catch((e: unknown) => {
+      if (!(e instanceof GraphTimeoutError)) {
+        throw e;
+      }
+      // The server never answered the close; the socket is left to the system.
+    });
   }
 
   protected async run<R>(native: GremlinClient, query: string, params?: GraphParams): Promise<R[]> {
@@ -153,8 +169,90 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
       queryTimeoutMs === undefined
         ? undefined
         : ({ evaluationTimeout: queryTimeoutMs } as gremlin.driver.RequestOptions);
-    const result = (await native.submit(query, { ...params }, options)) as gremlin.driver.ResultSet;
+    const result = (await this._submit(native, 'execute', () =>
+      native.submit(query, { ...params }, options),
+    )) as gremlin.driver.ResultSet;
     return result.toArray() as R[];
+  }
+
+  /**
+   * The bound of one request: `requestTimeoutMs` (60000 by default), never less than
+   * `queryTimeoutMs` and 5 seconds more, so the server's own timeout always comes first; `0` when
+   * there is none.
+   */
+  private _requestTimeoutMs(): number {
+    const { requestTimeoutMs, queryTimeoutMs } = this.resolved();
+    const ceiling = requestTimeoutMs ?? GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS;
+    if (ceiling <= 0) {
+      return 0;
+    }
+    return queryTimeoutMs === undefined
+      ? ceiling
+      : Math.max(ceiling, queryTimeoutMs + QUERY_TIMEOUT_GRACE_MS);
+  }
+
+  /**
+   * Runs one request within the request timeout; without an answer by then it fails with
+   * `GraphTimeoutError` and a late answer or failure is dropped. gremlin has no ping of its own
+   * and fails its requests only when the socket closes, which a server lost without a reset never
+   * does, and `evaluationTimeout` is kept by the server, which no longer answers.
+   */
+  private async _timed<T>(op: string, work: () => Promise<T>): Promise<T> {
+    const timeoutMs = this._requestTimeoutMs();
+    const pending = work();
+    if (timeoutMs <= 0) {
+      return pending;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        pending.catch(() => undefined);
+        reject(new GraphTimeoutError({ database: this.name, op, timeoutMs }));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([pending, expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * A request on `client` within the request timeout. When it runs out of its time the socket is
+   * taken as lost: the client of the connection is replaced by a new one, which opens its own
+   * socket on its first request, and the old one is dropped; a session's client is dropped, which
+   * ends its transaction.
+   */
+  private async _submit<T>(client: GremlinClient, op: string, work: () => Promise<T>): Promise<T> {
+    try {
+      return await this._timed(op, work);
+    } catch (e) {
+      if (e instanceof GraphTimeoutError) {
+        this._giveUp(client, op);
+      }
+      throw e;
+    }
+  }
+
+  /** Replaces the client of the connection when it is `client`, and drops `client`. */
+  private _giveUp(client: GremlinClient, op: string): void {
+    const options = this.resolved();
+    const next = new gremlin.driver.Client(options.url, this._optionsOf(options, this._library));
+    if (this.replaceNative(client, next)) {
+      log.warn('a Gremlin request ran out of its time; the connection is replaced', {
+        database: this.name,
+        op,
+      });
+    } else {
+      // A session, or a client closed or replaced meanwhile: nothing takes its place.
+      this._drop(next);
+    }
+    this._drop(client);
+  }
+
+  /** Closes a client without waiting: a lost socket may never answer its close. */
+  private _drop(client: GremlinClient): void {
+    client.close().catch(() => undefined);
   }
 
   /**
@@ -185,10 +283,10 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
       session: randomUUID(),
     });
     try {
-      await session.open();
+      await this._submit(session, 'transaction', () => session.open());
     } catch (e) {
       // A session that could not open is closed too, so its socket never stays behind.
-      await session.close().catch(() => undefined);
+      await this._timed('close', () => session.close()).catch(() => undefined);
       throw e;
     }
     let isClosed = false;
@@ -197,10 +295,10 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
         return;
       }
       try {
-        await session.submit(script);
+        await this._submit(session, 'transaction', () => session.submit(script));
       } finally {
         isClosed = true;
-        await session.close().catch(() => undefined);
+        await this._timed('close', () => session.close()).catch(() => undefined);
       }
     };
     return {
@@ -247,7 +345,9 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
   private _transactional(native: GremlinClient): Promise<boolean> {
     let known = this._hasTransactions.get(native);
     if (known === undefined) {
-      known = native.submit('graph.features().graph().supportsTransactions()').then(
+      known = this._submit(native, 'transaction', () =>
+        native.submit('graph.features().graph().supportsTransactions()'),
+      ).then(
         (result) => (result as gremlin.driver.ResultSet).first() !== false,
         (e: unknown) => {
           if (typeof e === 'object' && e !== null && 'statusCode' in e) {

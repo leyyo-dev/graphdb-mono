@@ -6,6 +6,7 @@ import {
   GraphdbBase,
   GraphQueryError,
   GraphdbSetup,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
@@ -42,8 +43,8 @@ const CODES: Readonly<Record<string, GraphErrorClass>> = {
   InvalidArgumentException: GraphQueryError,
   UnsupportedOperationException: GraphQueryError,
   TimeLimitExceededException: GraphTimeoutError,
-  ThrottlingException: GraphTimeoutError,
-  TooManyRequestsException: GraphTimeoutError,
+  ThrottlingException: GraphQuotaError,
+  TooManyRequestsException: GraphQuotaError,
   ServerShutdownException: GraphUnavailableError,
 };
 
@@ -52,7 +53,7 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   401: GraphAuthenticationError,
   403: GraphAuthenticationError,
   408: GraphTimeoutError,
-  429: GraphTimeoutError,
+  429: GraphQuotaError,
   502: GraphUnavailableError,
   503: GraphUnavailableError,
   504: GraphTimeoutError,

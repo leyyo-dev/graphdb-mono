@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, connections, ServiceUnavailableError } from '@leyyo/core';
+import { config, connections, ServiceUnavailableError, TooManyRequestsError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import {
   GraphAuthenticationError,
   GraphHost,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   graphs,
@@ -59,6 +60,22 @@ describe('[5.1] health checks', () => {
       GraphUnavailableError,
     );
     expect(connections.find('graphdb', 'cache')?.isUp).toBe(false);
+    await host.close();
+  });
+
+  it('[5.1.7] a throttled call is GraphQuotaError (429, 2026-11-15); it fails that call only', async () => {
+    config.load({ sources: [testTool.source()] });
+    const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
+    const host = new GraphHost();
+    await host.connect();
+    cache.native.next = fakeLibraryError('quota', 'too many requests');
+    const throttled = await testTool.rejectionOf(cache.execute('MATCH (n) RETURN n'));
+    expect(throttled).toBeInstanceOf(GraphQuotaError);
+    expect(throttled).toBeInstanceOf(TooManyRequestsError);
+    expect(throttled).not.toBeInstanceOf(ServiceUnavailableError);
+    expect((throttled as GraphQuotaError).params['$status']).toBe(429);
+    expect(connections.find('graphdb', 'cache')?.isUp).toBe(true);
+    await cache.execute('MATCH (n) RETURN n');
     await host.close();
   });
 });

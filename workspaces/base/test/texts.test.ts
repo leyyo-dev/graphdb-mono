@@ -5,6 +5,7 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
 } from '@leyyo/graphdb';
@@ -23,6 +24,7 @@ describe('[2.1] en texts', () => {
       GraphConstraintError,
       GraphDatabaseError,
       GraphQueryError,
+      GraphQuotaError,
       GraphTimeoutError,
       GraphUnavailableError,
     ];

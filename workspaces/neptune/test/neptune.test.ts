@@ -8,6 +8,7 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   graphs,
@@ -138,13 +139,11 @@ describe('[3.1] against a fake server', () => {
     ).toThrow(DeveloperError);
   });
 
-  it('[3.1.6] a time limit, throttling and a 408 / 504 fail the call as GraphTimeoutError', async () => {
+  it('[3.1.6] a time limit and a 408 / 504 fail the call as GraphTimeoutError', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     const cases: [string | undefined, number][] = [
       ['TimeLimitExceededException', 500],
-      ['ThrottlingException', 400],
-      ['TooManyRequestsException', 429],
       [undefined, 408],
       [undefined, 504],
     ];
@@ -163,6 +162,22 @@ describe('[3.1] against a fake server', () => {
     const error = await testTool.rejectionOf(db.execute('RETURN 1'));
     expect(error).toBeInstanceOf(GraphUnavailableError);
     expect((error as GraphUnavailableError).params).toMatchObject({ op: 'execute' });
+  });
+
+  it('[3.1.8] throttling and a 429 fail the call as GraphQuotaError (429, 2026-11-15)', async () => {
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
+    await db.connect();
+    const cases: [string | undefined, number][] = [
+      ['ThrottlingException', 400],
+      ['TooManyRequestsException', 429],
+      [undefined, 429],
+    ];
+    for (const [code, status] of cases) {
+      reply = { status, body: { code, detailedMessage: 'failed' } };
+      const error = await testTool.rejectionOf(db.execute('RETURN 1'));
+      expect(error, `${String(code)} ${String(status)}`).toBeInstanceOf(GraphQuotaError);
+      expect(error).not.toBeInstanceOf(GraphUnavailableError);
+    }
   });
 });
 

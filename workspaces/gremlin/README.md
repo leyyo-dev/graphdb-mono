@@ -69,6 +69,16 @@ with `graph.features().graph().supportsTransactions()`) it refuses with
 `leyyo.graphdb.no-transactions`. A network failure of that question fails the transaction and is
 asked again next time; only an answer is kept.
 
+`GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 60000 by default, `0` for no limit) bounds
+every request: a query, the ping, the open (the WebSocket handshake and the first ping), the
+transactions question, a commit or a rollback. gremlin has no ping of its own and fails its
+requests only when the socket closes, and `evaluationTimeout` (`queryTimeoutMs`) is kept by the
+server, so on a socket left half-open (a server lost without a reset) every request would wait
+forever. A request that runs out of its time fails with `GraphTimeoutError` (504; the connection
+stays up) and the client is replaced by a new one, which opens its own socket on its next request;
+a session's client is dropped, which ends its transaction. The bound is never shorter than
+`queryTimeoutMs` and 5 seconds more, so the server's own timeout comes first.
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -84,6 +94,7 @@ asked again next time; only an answer is kept.
 | `GRAPHDB_GREMLIN_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_GREMLIN_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_GREMLIN_TRAVERSAL_SOURCE`     | text \| undefined    | (optional) |        |         |
+| `GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS`   | integer              | `60000`    |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

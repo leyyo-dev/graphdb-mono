@@ -6,6 +6,7 @@ import {
   GraphConstraintError,
   GraphDatabaseError,
   GraphQueryError,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   graphs,
@@ -100,5 +101,10 @@ describe('[3.1] error mapping', () => {
     expect(db.mapError(arangoError(0, 408))).toBeInstanceOf(GraphTimeoutError);
     expect(db.mapError(arangoError(0, 504))).toBeInstanceOf(GraphTimeoutError);
     expect(db.mapError(arangoError(0, 403))).not.toBeInstanceOf(GraphUnavailableError);
+  });
+
+  it('[3.1.4] a 429 is GraphQuotaError (2026-11-15), not GraphUnavailableError', () => {
+    const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
+    expect(db.mapError(arangoError(0, 429))).toBeInstanceOf(GraphQuotaError);
   });
 });

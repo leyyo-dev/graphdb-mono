@@ -8,15 +8,27 @@ import {
   sourceSettings,
   type SourceSettings,
 } from '@leyyo/core';
-import {
-  GraphConflictError,
-  GraphConstraintError,
-  GraphDatabaseError,
-  GraphUnavailableError,
-  type GraphErrorClass,
-} from './errors.ts';
+import { GraphConflictError } from './graph-conflict.error.ts';
+import { GraphConstraintError } from './graph-constraint.error.ts';
+import { GraphDatabaseError } from './graph-database.error.ts';
+import { GraphUnavailableError } from './graph-unavailable.error.ts';
 import { graphdbHooks, type GraphdbHook } from './hooks.ts';
 import { graphdbMetrics, type GraphOperation } from './metrics.ts';
+import type { GraphAuthenticationError } from './graph-authentication.error.ts';
+import type { GraphTimeoutError } from './graph-timeout.error.ts';
+import type { GraphQuotaError } from './graph-quota.error.ts';
+import type { GraphQueryError } from './graph-query.error.ts';
+
+/** One of the error classes of the package; a driver maps the errors of its library to them. */
+export type GraphErrorClass =
+  | typeof GraphUnavailableError
+  | typeof GraphAuthenticationError
+  | typeof GraphTimeoutError
+  | typeof GraphQuotaError
+  | typeof GraphConstraintError
+  | typeof GraphConflictError
+  | typeof GraphQueryError
+  | typeof GraphDatabaseError;
 
 /**
  * The parameters of a query, by name, written in the query as the database writes them: `$name`
@@ -233,6 +245,19 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       );
     }
     return this._native;
+  }
+
+  /**
+   * Puts `next` in the place of `old`, a client the driver gave up on (a socket that stopped
+   * answering); later operations use `next`. Does nothing, and answers `false`, when `old` is no
+   * longer the client (closed or replaced meanwhile); the driver closes `next` then.
+   */
+  protected replaceNative(old: N, next: N): boolean {
+    if (this._native !== old) {
+      return false;
+    }
+    this._native = next;
+    return true;
   }
 
   /** Whether the connection is open. */
