@@ -26,6 +26,9 @@ export interface GraphdbServerOptions {
   readonly pool?: GraphdbPoolOptions | undefined;
   /** How long opening a connection may take. */
   readonly connectTimeoutMs?: number | undefined;
-  /** How long a query may run. */
+  /**
+   * How long a query may run, in milliseconds; `GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS` (5 minutes)
+   * when missing, `0` turns it off.
+   */
   readonly queryTimeoutMs?: number | undefined;
 }

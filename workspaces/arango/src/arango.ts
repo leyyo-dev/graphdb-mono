@@ -60,7 +60,7 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
 };
 
 /** The timeout option of a query, when the options give one. */
-const queryTimeoutOf = (ms: number | undefined): { timeout?: number } =>
+const timeoutOption = (ms: number | undefined): { timeout?: number } =>
   ms === undefined ? {} : { timeout: ms };
 
 /**
@@ -113,7 +113,7 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
     const cursor = await native.query<R>(
       query,
       { ...params },
-      queryTimeoutOf(this.resolved().queryTimeoutMs),
+      timeoutOption(this.queryTimeoutOf(this.resolved())),
     );
     return cursor.all();
   }
@@ -130,7 +130,7 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
       { write: [...(options.write ?? [])], read: [...(options.read ?? [])] },
       { allowImplicit: true },
     );
-    const timeout = queryTimeoutOf(this.resolved().queryTimeoutMs);
+    const timeout = timeoutOption(this.queryTimeoutOf(this.resolved()));
     return {
       run: <R>(query: string, params?: GraphParams): Promise<R[]> =>
         trx.step(async () => (await native.query<R>(query, { ...params }, timeout)).all()),

@@ -121,7 +121,8 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   }
 
   protected async run<R>(native: Driver, query: string, params?: GraphParams): Promise<R[]> {
-    const { database, queryTimeoutMs } = this.resolved();
+    const { database } = this.resolved();
+    const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
     // An auto-commit query: schema changes and `CALL { ... } IN TRANSACTIONS` need one.
     const session = native.session({
       defaultAccessMode: neo4j.session.WRITE,
@@ -141,7 +142,8 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
 
   /** A transaction of a session of its own, closed when it is committed or rolled back. */
   protected override async begin(native: Driver): Promise<GraphNativeTransaction> {
-    const { database, queryTimeoutMs } = this.resolved();
+    const { database } = this.resolved();
+    const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
     const session = native.session({
       defaultAccessMode: neo4j.session.WRITE,
       ...(database === undefined ? {} : { database }),

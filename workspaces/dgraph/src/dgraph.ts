@@ -102,7 +102,7 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     const vars = Object.fromEntries(
       Object.entries(params ?? {}).map(([k, v]) => [k.startsWith('$') ? k : `$${k}`, String(v)]),
     );
-    const { queryTimeoutMs } = this.resolved();
+    const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
     const options =
       queryTimeoutMs === undefined ? undefined : { deadline: Date.now() + queryTimeoutMs };
     const response = await native

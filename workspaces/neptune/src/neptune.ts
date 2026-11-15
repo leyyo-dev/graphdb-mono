@@ -98,7 +98,8 @@ export class GraphdbNeptune extends GraphdbBase<
   protected async open(): Promise<NeptuneClient> {
     const options = this.resolved();
     this._checkRegion(options);
-    const { url, isIam, region, queryTimeoutMs } = options;
+    const { url, isIam, region } = options;
+    const queryTimeoutMs = this.queryTimeoutOf(options);
     const client = new NeptuneClient({
       url,
       ...(region === undefined ? {} : { region }),

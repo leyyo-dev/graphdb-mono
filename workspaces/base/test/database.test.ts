@@ -6,6 +6,7 @@ import {
   GraphConflictError,
   GraphConstraintError,
   GraphDatabaseError,
+  GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS,
   GraphHost,
   GraphUnavailableError,
   graphs,
@@ -113,6 +114,18 @@ describe('[3.4] execute and errors', () => {
     await db.connect();
     await db.ping();
     testMatch.same(db.native.calls, [{ query: 'PING' }]);
+  });
+
+  test('[3.4.7] a query is limited to 5 minutes by default; its own time wins, 0 turns it off', () => {
+    const db = FakeDatabase.create().configure(URL).attach() as unknown as {
+      queryTimeoutOf(options: { queryTimeoutMs?: number }): number | undefined;
+    };
+    const limitOf = (queryTimeoutMs?: number): number | undefined =>
+      db.queryTimeoutOf(queryTimeoutMs === undefined ? {} : { queryTimeoutMs });
+    assert.equal(GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS, 300_000);
+    assert.equal(limitOf(), 300_000);
+    assert.equal(limitOf(2_000), 2_000);
+    assert.equal(limitOf(0), undefined);
   });
 });
 

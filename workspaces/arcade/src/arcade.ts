@@ -110,13 +110,14 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
 
   protected async open(): Promise<ArcadeClient> {
     const graph = this.resolved();
+    const queryTimeoutMs = this.queryTimeoutOf(graph);
     const client = new ArcadeClient({
       url: graph.url,
       database: graph.database,
       language: this._language(),
       ...(graph.user === undefined ? {} : { user: graph.user }),
       ...(graph.password === undefined ? {} : { password: graph.password }),
-      ...(graph.queryTimeoutMs === undefined ? {} : { timeoutMs: graph.queryTimeoutMs }),
+      ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
       mapError: (e, op) => this.mapError(e, op),
     });
     await client.query('SELECT 1', undefined, { language: 'sql', op: 'connect' });

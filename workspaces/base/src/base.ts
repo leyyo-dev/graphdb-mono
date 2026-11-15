@@ -83,6 +83,12 @@ export interface GraphNativeTransaction {
 export const GRAPHDB_DEFAULT_NAME = 'main';
 
 /**
+ * The default of `queryTimeoutMs`: 5 minutes, a ceiling that only stops a query from waiting
+ * forever (dsr.10.3); a longer one gives its own, `0` turns it off.
+ */
+export const GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
+
+/**
  * Where a connection takes its settings from, given by its setup: the options themselves, or the
  * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
  */
@@ -184,6 +190,17 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * config is loaded. Drivers read them when they open.
    * @throws {ConfigLoadError}, {DeveloperError} `leyyo.graphdb.wrong-config`.
    */
+  /**
+   * The time limit of a query: `queryTimeoutMs` of the options, `GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS`
+   * when missing, `undefined` when `0` turns it off.
+   */
+  protected queryTimeoutOf(options: {
+    readonly queryTimeoutMs?: number | undefined;
+  }): number | undefined {
+    const timeoutMs = options.queryTimeoutMs ?? GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS;
+    return timeoutMs > 0 ? timeoutMs : undefined;
+  }
+
   protected resolved(): O {
     if (this._graphdbResolved === undefined) {
       const read = sourceSettings.read(this._graphdbSettings, { area: 'graphdb', name: this.name });
