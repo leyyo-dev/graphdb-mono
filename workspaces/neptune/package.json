@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-neptune",
-  "version": "4.1.23",
+  "version": "2.0.0",
   "description": "The AWS Neptune driver of the Leyyo graph base: openCypher over HTTPS, signed with SigV4",
   "keywords": [
     "leyyo",
@@ -58,11 +58,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.188",
-    "@leyyo/graphdb": "^4.1.0"
+    "@leyyo/core": "^2.0.0",
+    "@leyyo/graphdb": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.223",
+    "@leyyo/core": "^2.0.0",
     "@leyyo/graphdb": "*"
   },
   "dependencies": {
