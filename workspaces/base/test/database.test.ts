@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { Injectable } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphConflictError,
   GraphConstraintError,
@@ -20,33 +21,36 @@ afterEach(() => {
 });
 
 describe('[3.1] pool', () => {
-  it('[3.1.3] gets a connection typed by its class, and checks the class', () => {
+  test('[3.1.3] gets a connection typed by its class, and checks the class', () => {
     const main = FakeDatabase.create('main').configure(URL).attach();
-    expect(graphs.get(FakeDatabase, 'main')).toBe(main);
-    expect(testTool.codeOf(() => graphs.get(OtherDatabase, 'main'))).toBe(
+    assert.equal(graphs.get(FakeDatabase, 'main'), main);
+    assert.equal(
+      testTool.codeOf(() => graphs.get(OtherDatabase, 'main')),
       'leyyo.graphdb.wrong-class',
     );
   });
 });
 
 describe('[3.2] setup', () => {
-  it('[3.2.2] .configure() is called once and is required', () => {
-    expect(testTool.codeOf(() => FakeDatabase.create('a').configure(URL).configure(URL))).toBe(
+  test('[3.2.2] .configure() is called once and is required', () => {
+    assert.equal(
+      testTool.codeOf(() => FakeDatabase.create('a').configure(URL).configure(URL)),
       'leyyo.graphdb.repeated-option',
     );
-    expect(testTool.codeOf(() => FakeDatabase.create('b').attach())).toBe(
+    assert.equal(
+      testTool.codeOf(() => FakeDatabase.create('b').attach()),
       'leyyo.graphdb.missing-options',
     );
   });
 });
 
 describe('[3.3] host', () => {
-  it('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
+  test('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeDatabase.create('broken').configure(URL).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new GraphHost().connect());
-    expect(error).toBeInstanceOf(GraphDatabaseError);
-    expect((error as GraphDatabaseError).params).toMatchObject({
+    assert.ok(error instanceof GraphDatabaseError);
+    testMatch.like(error.params, {
       database: 'broken',
       op: 'connect',
     });
@@ -54,63 +58,66 @@ describe('[3.3] host', () => {
 });
 
 describe('[3.4] execute and errors', () => {
-  it('[3.4.1] passes the query and its parameters to the driver', async () => {
+  test('[3.4.1] passes the query and its parameters to the driver', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
     await db.connect();
     db.native.next = [{ id: 1 }];
     const result = await db.execute('MATCH (n {id: $id}) RETURN n.id AS id', { id: 1 });
-    expect(result).toEqual({ rows: [{ id: 1 }] });
-    expect(db.native.calls).toEqual([
+    testMatch.same(result, { rows: [{ id: 1 }] });
+    testMatch.same(db.native.calls, [
       { query: 'MATCH (n {id: $id}) RETURN n.id AS id', params: { id: 1 } },
     ]);
   });
 
-  it('[3.4.2] runs nothing before connect', async () => {
+  test('[3.4.2] runs nothing before connect', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
-    await expect(db.execute('RETURN 1')).rejects.toThrow(GraphUnavailableError);
-    await expect(db.ping()).rejects.toThrow(GraphUnavailableError);
-    expect(testTool.codeOf(() => db.native)).toBe('leyyo.graphdb.not-open');
+    await assert.rejects(db.execute('RETURN 1'), GraphUnavailableError);
+    await assert.rejects(db.ping(), GraphUnavailableError);
+    assert.equal(
+      testTool.codeOf(() => db.native),
+      'leyyo.graphdb.not-open',
+    );
   });
 
-  it('[3.4.3] maps the errors of the library, the original as the cause', async () => {
+  test('[3.4.3] maps the errors of the library, the original as the cause', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
     await db.connect();
     const original = fakeLibraryError('constraint', 'already exists', 'uq_id');
     db.native.next = original;
     const error = await testTool.rejectionOf(db.execute('CREATE'));
-    expect(error).toBeInstanceOf(GraphConstraintError);
-    expect((error as GraphConstraintError).params).toMatchObject({
+    assert.ok(error instanceof GraphConstraintError);
+    testMatch.like(error.params, {
       database: 'main',
       op: 'execute',
       constraint: 'uq_id',
     });
-    expect((error as GraphConstraintError).$causes).toContain(original);
+    assert.ok(error.$causes.includes(original));
   });
 
-  it('[3.4.4] a conflict is GraphConflictError with the operation the caller gives', () => {
+  test('[3.4.4] a conflict is GraphConflictError with the operation the caller gives', () => {
     const db = FakeDatabase.create().configure(URL).attach();
     const error = db.mapError(fakeLibraryError('conflict', 'deadlock'), 'transfer');
-    expect(error).toBeInstanceOf(GraphConflictError);
-    expect(error.params).toMatchObject({ op: 'transfer' });
+    assert.ok(error instanceof GraphConflictError);
+    testMatch.like(error.params, { op: 'transfer' });
   });
 
-  it('[3.4.5] an unknown error is GraphDatabaseError; an error of the platform stays', () => {
+  test('[3.4.5] an unknown error is GraphDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure(URL).attach();
-    expect(db.mapError(fakeLibraryError('other'))).toBeInstanceOf(GraphDatabaseError);
+    assert.ok(db.mapError(fakeLibraryError('other')) instanceof GraphDatabaseError);
     const own = new GraphUnavailableError({ database: 'x', op: 'y' });
-    expect(db.mapError(own)).toBe(own);
+    assert.equal(db.mapError(own), own);
   });
 
-  it('[3.4.6] ping runs the ping query of the driver', async () => {
+  test('[3.4.6] ping runs the ping query of the driver', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
     await db.connect();
     await db.ping();
-    expect(db.native.calls).toEqual([{ query: 'PING' }]);
+    testMatch.same(db.native.calls, [{ query: 'PING' }]);
   });
 });
 
 describe('[3.5] injection', () => {
-  it('[3.5.1] injects a connection by its name and by its class', () => {
+  test('[3.5.1] injects a connection by its name and by its class', () => {
     @Injectable()
     class FriendService {
       @InjectGraph() accessor main!: GraphdbBase;
@@ -121,9 +128,12 @@ describe('[3.5] injection', () => {
     const service = new FriendService();
     const main = FakeDatabase.create().configure(URL).attach();
     const social = FakeDatabase.create('social').configure(URL).attach();
-    expect(service.main).toBe(main);
-    expect(service.social).toBe(social);
-    expect(service.typed).toBe(social);
-    expect(testTool.codeOf(() => service.wrong)).toBe('leyyo.graphdb.wrong-class');
+    assert.equal(service.main, main);
+    assert.equal(service.social, social);
+    assert.equal(service.typed, social);
+    assert.equal(
+      testTool.codeOf(() => service.wrong),
+      'leyyo.graphdb.wrong-class',
+    );
   });
 });

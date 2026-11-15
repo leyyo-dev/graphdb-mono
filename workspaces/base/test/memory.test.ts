@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterEach, beforeEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphConstraintError,
   GraphHost,
@@ -86,106 +87,111 @@ describe('[6.4] memory graph', () => {
     return ids;
   }
 
-  it('[6.4.1] attaches without .configure(...), opens with the host and keeps its graph over a close', async () => {
-    expect(db.isConnected).toBe(true);
+  test('[6.4.1] attaches without .configure(...), opens with the host and keeps its graph over a close', async () => {
+    assert.equal(db.isConnected, true);
     graph.addNode('Person', { name: 'Ada' });
     await db.close();
     await db.connect();
-    expect(names(db.native.findNodes())).toEqual(['Ada']);
+    testMatch.same(names(db.native.findNodes()), ['Ada']);
   });
 
-  it('[6.4.2] refuses every query with a developer error', async () => {
-    expect(await testTool.rejectionCodeOf(db.execute('MATCH (n) RETURN n'))).toBe(
+  test('[6.4.2] refuses every query with a developer error', async () => {
+    assert.equal(
+      await testTool.rejectionCodeOf(db.execute('MATCH (n) RETURN n')),
       'leyyo.graphdb.memory.no-query',
     );
   });
 
-  it('[6.4.3] finds nodes by label and properties, and gives copies', () => {
+  test('[6.4.3] finds nodes by label and properties, and gives copies', () => {
     const ada = graph.addNode(['Person', 'Admin'], { name: 'Ada', tags: ['a'] });
     graph.addNode('Person', { name: 'Bob', tags: ['b'] });
     graph.addNode('City', { name: 'Ankara' });
-    expect(names(graph.findNodes({ label: 'Person' }))).toEqual(['Ada', 'Bob']);
-    expect(names(graph.findNodes({ label: 'Admin' }))).toEqual(['Ada']);
-    expect(names(graph.findNodes({ where: { tags: ['b'] } }))).toEqual(['Bob']);
+    testMatch.same(names(graph.findNodes({ label: 'Person' })), ['Ada', 'Bob']);
+    testMatch.same(names(graph.findNodes({ label: 'Admin' })), ['Ada']);
+    testMatch.same(names(graph.findNodes({ where: { tags: ['b'] } })), ['Bob']);
     (ada.properties['tags'] as string[]).push('changed');
-    expect(graph.getNode(ada.id).properties).toEqual({ name: 'Ada', tags: ['a'] });
-    expect(graph.findNode('n999')).toBeUndefined();
-    expect(() => graph.getNode('n999')).toThrow(GraphQueryError);
+    testMatch.same(graph.getNode(ada.id).properties, { name: 'Ada', tags: ['a'] });
+    assert.equal(graph.findNode('n999'), undefined);
+    assert.throws(() => graph.getNode('n999'), GraphQueryError);
   });
 
-  it('[6.4.4] updates and removes properties, and removes a node with its edges', () => {
+  test('[6.4.4] updates and removes properties, and removes a node with its edges', () => {
     const ids = people();
     const bob = ids['Bob'] ?? '';
-    expect(graph.updateNode(bob, { age: 30, name: undefined }).properties).toEqual({ age: 30 });
-    expect(graph.removeNode(bob)).toBe(true);
-    expect(graph.removeNode(bob)).toBe(false);
-    expect(graph.findEdges().map((e) => e.type)).toEqual(['KNOWS', 'KNOWS']);
+    testMatch.same(graph.updateNode(bob, { age: 30, name: undefined }).properties, { age: 30 });
+    assert.equal(graph.removeNode(bob), true);
+    assert.equal(graph.removeNode(bob), false);
+    testMatch.same(
+      graph.findEdges().map((e) => e.type),
+      ['KNOWS', 'KNOWS'],
+    );
   });
 
-  it('[6.4.5] finds and updates edges', () => {
+  test('[6.4.5] finds and updates edges', () => {
     const ids = people();
     const [knows] = graph.findEdges({ from: ids['Ada'] ?? '', where: { since: 2020 } });
-    expect(knows?.to).toBe(ids['Bob']);
-    expect(graph.updateEdge(knows?.id ?? '', { since: 2021 }).properties).toEqual({ since: 2021 });
-    expect(graph.findEdges({ type: 'LIKES' })).toHaveLength(1);
-    expect(graph.removeEdge(knows?.id ?? '')).toBe(true);
-    expect(() => graph.addEdge('KNOWS', ids['Ada'] ?? '', 'n999')).toThrow(GraphQueryError);
+    assert.equal(knows?.to, ids['Bob']);
+    testMatch.same(graph.updateEdge(knows?.id ?? '', { since: 2021 }).properties, { since: 2021 });
+    assert.equal(graph.findEdges({ type: 'LIKES' }).length, 1);
+    assert.equal(graph.removeEdge(knows?.id ?? ''), true);
+    assert.throws(() => graph.addEdge('KNOWS', ids['Ada'] ?? '', 'n999'), GraphQueryError);
   });
 
-  it('[6.4.6] gives neighbors by type and direction', () => {
+  test('[6.4.6] gives neighbors by type and direction', () => {
     const ids = people();
     const ada = ids['Ada'] ?? '';
-    expect(names(graph.neighbors(ada))).toEqual(['Bob', 'Eve']);
-    expect(names(graph.neighbors(ada, { direction: 'in' }))).toEqual(['Bob']);
-    expect(names(graph.neighbors(ada, { type: 'KNOWS', direction: 'both' }))).toEqual([
+    testMatch.same(names(graph.neighbors(ada)), ['Bob', 'Eve']);
+    testMatch.same(names(graph.neighbors(ada, { direction: 'in' })), ['Bob']);
+    testMatch.same(names(graph.neighbors(ada, { type: 'KNOWS', direction: 'both' })), [
       'Bob',
       'Eve',
     ]);
-    expect(() => graph.neighbors(ada, { direction: 'up' as MemoryDirection })).toThrow(
+    assert.throws(
+      () => graph.neighbors(ada, { direction: 'up' as MemoryDirection }),
       GraphQueryError,
     );
   });
 
-  it('[6.4.7] traverses up to a depth, nearest first, each node once', () => {
+  test('[6.4.7] traverses up to a depth, nearest first, each node once', () => {
     const ids = people();
     const ada = ids['Ada'] ?? '';
-    expect(names(graph.traverse(ada, { maxDepth: 2, type: 'KNOWS' }))).toEqual([
+    testMatch.same(names(graph.traverse(ada, { maxDepth: 2, type: 'KNOWS' })), [
       'Bob',
       'Eve',
       'Cem',
     ]);
-    expect(names(graph.traverse(ada, { maxDepth: 9 }))).toEqual(['Bob', 'Eve', 'Cem', 'Dan']);
-    expect(() => graph.traverse(ada, { maxDepth: 0 })).toThrow(GraphQueryError);
+    testMatch.same(names(graph.traverse(ada, { maxDepth: 9 })), ['Bob', 'Eve', 'Cem', 'Dan']);
+    assert.throws(() => graph.traverse(ada, { maxDepth: 0 }), GraphQueryError);
   });
 
-  it('[6.4.8] finds a shortest path, or none', () => {
+  test('[6.4.8] finds a shortest path, or none', () => {
     const ids = people();
     const id = (name: string): string => ids[name] ?? '';
-    expect(names(graph.shortestPath(id('Ada'), id('Dan')))).toEqual(['Ada', 'Bob', 'Cem', 'Dan']);
-    expect(graph.shortestPath(id('Dan'), id('Ada'))).toBeUndefined();
-    expect(names(graph.shortestPath(id('Dan'), id('Ada'), { direction: 'both' }))).toHaveLength(4);
-    expect(names(graph.shortestPath(id('Ada'), id('Ada')))).toEqual(['Ada']);
+    testMatch.same(names(graph.shortestPath(id('Ada'), id('Dan'))), ['Ada', 'Bob', 'Cem', 'Dan']);
+    assert.equal(graph.shortestPath(id('Dan'), id('Ada')), undefined);
+    assert.equal(names(graph.shortestPath(id('Dan'), id('Ada'), { direction: 'both' })).length, 4);
+    testMatch.same(names(graph.shortestPath(id('Ada'), id('Ada'))), ['Ada']);
   });
 
-  it('[6.4.9] keeps unique constraints of a label', () => {
+  test('[6.4.9] keeps unique constraints of a label', () => {
     graph.addNode('Person', { email: 'a@x' });
     graph.addUnique('Person', 'email');
     const bob = graph.addNode('Person', { email: 'b@x' });
     graph.addNode('City', { email: 'a@x' });
     const error = testTool.errorOf(() => graph.addNode('Person', { email: 'a@x' }));
-    expect(error).toBeInstanceOf(GraphConstraintError);
-    expect((error as GraphConstraintError).params).toMatchObject({
+    assert.ok(error instanceof GraphConstraintError);
+    testMatch.like(error.params, {
       database: 'social',
       op: 'add-node',
       constraint: 'Person.email',
     });
-    expect(() => graph.updateNode(bob.id, { email: 'a@x' })).toThrow(GraphConstraintError);
-    expect(graph.removeUnique('Person', 'email')).toBe(true);
+    assert.throws(() => graph.updateNode(bob.id, { email: 'a@x' }), GraphConstraintError);
+    assert.equal(graph.removeUnique('Person', 'email'), true);
     graph.updateNode(bob.id, { email: 'a@x' });
-    expect(() => {
+    assert.throws(() => {
       graph.addUnique('Person', 'email');
-    }).toThrow(GraphConstraintError);
+    }, GraphConstraintError);
     graph.clear();
-    expect(graph.findNodes()).toEqual([]);
+    testMatch.same(graph.findNodes(), []);
   });
 });

@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { sourceHooks, type SourceOpened } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { graphs, type GraphdbHook } from '@leyyo/graphdb';
 import { GraphdbMemory } from '@leyyo/graphdb/testing';
 
@@ -13,7 +14,7 @@ afterEach(() => {
 });
 
 describe('[8.1] hooks of the graph connections', () => {
-  it('[8.1.1] a hook object gets opened and closed with the fields of the connection', async () => {
+  test('[8.1.1] a hook object gets opened and closed with the fields of the connection', async () => {
     const opened: SourceOpened[] = [];
     const hook: GraphdbHook = {
       opened: (e) => {
@@ -24,8 +25,8 @@ describe('[8.1] hooks of the graph connections', () => {
     const db = GraphdbMemory.create('social').configure({}).attach();
     await db.connect();
     await testTool.flush();
-    expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatchObject({
+    assert.equal(opened.length, 1);
+    testMatch.like(opened[0], {
       area: 'graphdb',
       tech: 'memory',
       name: 'social',
@@ -34,13 +35,13 @@ describe('[8.1] hooks of the graph connections', () => {
       omitted: [],
       hasNative: false,
     });
-    expect(opened[0]?.driver).toMatch(/GraphdbMemory$/);
+    assert.match(opened[0]?.driver ?? '', /GraphdbMemory$/);
     await db.close();
   });
 });
 
 describe('[8.2] hooks of one connection', () => {
-  it('[8.2.1] a connection with its own hook sends to it, not to the hook of graphs', async () => {
+  test('[8.2.1] a connection with its own hook sends to it, not to the hook of graphs', async () => {
     const area: string[] = [];
     const own: string[] = [];
     graphs.hook({ opened: (e) => void area.push(e.name) });
@@ -51,7 +52,7 @@ describe('[8.2] hooks of one connection', () => {
     await db.connect();
     await db.close();
     await testTool.flush();
-    expect(own).toEqual(['social']);
-    expect(area).toEqual([]);
+    testMatch.same(own, ['social']);
+    testMatch.same(area, []);
   });
 });

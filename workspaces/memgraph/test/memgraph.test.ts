@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphConflictError,
   GraphConstraintError,
@@ -54,14 +55,14 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
       graphs.$testReset();
     });
 
-    it('[2.4.1] an integer parameter is an Integer: LIMIT $limit works', async () => {
+    test('[2.4.1] an integer parameter is an Integer: LIMIT $limit works', async () => {
       const db = GraphdbMemgraph.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ i: number }>(
         'UNWIND range(1, $to) AS i RETURN i LIMIT $limit',
         { to: 5, limit: 2 },
       );
-      expect(rows).toEqual([{ i: 1 }, { i: 2 }]);
+      testMatch.same(rows, [{ i: 1 }, { i: 2 }]);
       await db.close();
     });
   });
@@ -78,9 +79,9 @@ describe('[3.1] error mapping', () => {
     code = 'Memgraph.ClientError.MemgraphError.MemgraphError',
   ): Error => Object.assign(new Error(message), { code });
 
-  it('[3.1.1] maps the messages of Memgraph and the codes of the driver', () => {
+  test('[3.1.1] maps the messages of Memgraph and the codes of the driver', () => {
     const db = GraphdbMemgraph.create().configure({ url: 'bolt://localhost' }).attach();
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [
         memgraphError('Unable to commit due to unique constraint violation on :L(id)'),
         GraphConstraintError,
@@ -100,24 +101,24 @@ describe('[3.1] error mapping', () => {
       [Object.assign(new Error('gone'), { code: 'ServiceUnavailable' }), GraphUnavailableError],
     ];
     for (const [error, cls] of cases) {
-      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, error.message);
     }
   });
 
-  it('[3.1.2] is a GraphdbNeo4j of its own tech', () => {
+  test('[3.1.2] is a GraphdbNeo4j of its own tech', () => {
     const db = GraphdbMemgraph.create('mg').configure({ url: 'bolt://localhost' }).attach();
-    expect(db.tech).toBe('memgraph');
-    expect(graphs.get(GraphdbNeo4j, 'mg')).toBe(db);
-    expect(graphs.get(GraphdbMemgraph, 'mg')).toBe(db);
+    assert.equal(db.tech, 'memgraph');
+    assert.equal(graphs.get(GraphdbNeo4j, 'mg'), db);
+    assert.equal(graphs.get(GraphdbMemgraph, 'mg'), db);
   });
 
-  it('[3.1.3] a query that timed out is GraphTimeoutError, not unavailable', () => {
+  test('[3.1.3] a query that timed out is GraphTimeoutError, not unavailable', () => {
     const db = GraphdbMemgraph.create().configure({ url: 'bolt://localhost' }).attach();
     const error = db.mapError(
       memgraphError('Transaction was asked to abort because of transaction timeout.'),
     );
-    expect(error).toBeInstanceOf(GraphTimeoutError);
-    expect(error).not.toBeInstanceOf(GraphUnavailableError);
+    assert.ok(error instanceof GraphTimeoutError);
+    assert.ok(!(error instanceof GraphUnavailableError));
   });
 });
 
@@ -128,14 +129,14 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] reads GRAPHDB_MEMGRAPH_* and never falls back to GRAPHDB_NEO4J_* (dsr.5.7)', async () => {
+  test('[3.2.1] reads GRAPHDB_MEMGRAPH_* and never falls back to GRAPHDB_NEO4J_* (dsr.5.7)', async () => {
     vi.stubEnv('GRAPHDB_NEO4J_URL', 'neo4j://not-read:7687');
     vi.stubEnv('GRAPHDB_MEMGRAPH_URL', undefined);
     const missing = GraphdbMemgraph.create('missing').configure(GRAPHDB_MEMGRAPH_CONFIG).attach();
     vi.stubEnv('GRAPHDB_MEMGRAPH_GRAPH_URL', 'bolt://memgraph:7687');
     const db = GraphdbMemgraph.create('graph').configure(GRAPHDB_MEMGRAPH_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options().url).toBe('bolt://memgraph:7687');
-    await expect(missing.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    assert.equal(db.$leyyo.options().url, 'bolt://memgraph:7687');
+    await assert.rejects(missing.connect(), ConfigLoadError);
   });
 });

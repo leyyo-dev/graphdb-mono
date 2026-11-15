@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -91,14 +92,14 @@ describe.skipIf(url === undefined)('[2] Dgraph server', () => {
       graphs.$testReset();
     });
 
-    it('[2.4.1] declared parameters are passed as strings', async () => {
+    test('[2.4.1] declared parameters are passed as strings', async () => {
       const db = GraphdbDgraph.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ q: { uid: string }[] }>(
         'query q($id: string) { q(func: uid($id)) { uid } }',
         { id: '0x1' },
       );
-      expect(rows[0]?.q).toEqual([{ uid: '0x1' }]);
+      testMatch.same(rows[0]?.q, [{ uid: '0x1' }]);
       await db.close();
     });
   });
@@ -114,9 +115,9 @@ describe('[3.1] error mapping', () => {
     Object.assign(new Error(message), { code });
   const { status } = dgraph.grpc;
 
-  it('[3.1.1] maps gRPC statuses and the messages of Dgraph', () => {
+  test('[3.1.1] maps gRPC statuses and the messages of Dgraph', () => {
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://localhost:9080' }).attach();
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [grpcError(status.UNAVAILABLE), GraphUnavailableError],
       [grpcError(status.DEADLINE_EXCEEDED), GraphTimeoutError],
       [grpcError(status.ABORTED), GraphConflictError],
@@ -131,19 +132,19 @@ describe('[3.1] error mapping', () => {
       [grpcError(status.INTERNAL, 'boom'), GraphDatabaseError],
     ];
     for (const [error, cls] of cases) {
-      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, error.message);
     }
   });
 
-  it('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[3.1.2] a server that cannot be reached stops connect', async () => {
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://127.0.0.1:1' }).attach();
-    await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
-    expect(db.isConnected).toBe(false);
+    await assert.rejects(db.connect(), GraphUnavailableError);
+    assert.equal(db.isConnected, false);
   });
 
-  it('[3.1.3] a transport error is never read by its message; the messages of Dgraph match precisely', () => {
+  test('[3.1.3] a transport error is never read by its message; the messages of Dgraph match precisely', () => {
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://localhost:9080' }).attach();
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [grpcError(status.INTERNAL, 'Received invalid frame: expected header'), GraphDatabaseError],
       [grpcError(status.UNAVAILABLE, 'invalid response: expected 200'), GraphUnavailableError],
       [grpcError(status.CANCELLED, 'unique stream conflict'), GraphDatabaseError],
@@ -157,7 +158,7 @@ describe('[3.1] error mapping', () => {
       [grpcError(status.UNKNOWN, 'Invalid use of comma.'), GraphQueryError],
     ];
     for (const [error, cls] of cases) {
-      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, error.message);
     }
   });
 });
@@ -169,12 +170,12 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] the sslmode of the config is checked against its literal', async () => {
+  test('[3.2.1] the sslmode of the config is checked against its literal', async () => {
     vi.stubEnv('GRAPHDB_DGRAPH_URL', 'dgraph://db:9080');
     vi.stubEnv('GRAPHDB_DGRAPH_SSLMODE', 'sometimes');
     const db = GraphdbDgraph.create().configure(GRAPHDB_DGRAPH_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    await expect(db.connect()).rejects.toBeInstanceOf(ConfigLoadError);
+    await assert.rejects(db.connect(), ConfigLoadError);
   });
 });
 
@@ -184,7 +185,7 @@ describe('[3.3] credentials', () => {
     vi.restoreAllMocks();
   });
 
-  it('[3.3.1] the user and the password reach the login decoded, with @ : / %', async () => {
+  test('[3.3.1] the user and the password reach the login decoded, with @ : / %', async () => {
     const stub = dgraph.DgraphClientStub.prototype;
     const login = vi
       .spyOn(stub, 'login')
@@ -194,8 +195,8 @@ describe('[3.3] credentials', () => {
       .configure({ url: 'dgraph://127.0.0.1:1', user: 'ad@min:x/y', password: 'p@ss:w/o%rd' })
       .attach();
     await db.connect();
-    expect(login).toHaveBeenCalledTimes(1);
-    expect(login.mock.calls[0]?.slice(0, 2)).toEqual(['ad@min:x/y', 'p@ss:w/o%rd']);
+    assert.equal(login.mock.calls.length, 1);
+    testMatch.same(login.mock.calls[0]?.slice(0, 2), ['ad@min:x/y', 'p@ss:w/o%rd']);
     await db.close();
   });
 });

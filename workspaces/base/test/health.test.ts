@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, connections, ServiceUnavailableError, TooManyRequestsError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import '@leyyo/app-infra';
@@ -22,26 +23,26 @@ afterEach(() => {
 });
 
 describe('[5.1] health checks', () => {
-  it('[5.1.5] a refused grant or a timed-out query fails that call only; the connection stays up', async () => {
+  test('[5.1.5] a refused grant or a timed-out query fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
     const host = new GraphHost();
     await host.connect();
     cache.native.next = fakeLibraryError('auth', 'permission denied');
     const denied = await testTool.rejectionOf(cache.execute('MATCH (n) RETURN n'));
-    expect(denied).toBeInstanceOf(GraphAuthenticationError);
-    expect(denied).not.toBeInstanceOf(ServiceUnavailableError);
-    expect((denied as GraphAuthenticationError).params['$status']).toBeUndefined();
+    assert.ok(denied instanceof GraphAuthenticationError);
+    assert.ok(!(denied instanceof ServiceUnavailableError));
+    assert.equal(denied.params['$status'], undefined);
     cache.native.next = fakeLibraryError('timeout', 'query timed out');
     const late = await testTool.rejectionOf(cache.execute('MATCH (n) RETURN n'));
-    expect(late).toBeInstanceOf(GraphTimeoutError);
-    expect((late as GraphTimeoutError).params['$status']).toBe(504);
-    expect(connections.find('graphdb', 'cache')?.isUp).toBe(true);
+    assert.ok(late instanceof GraphTimeoutError);
+    assert.equal(late.params['$status'], 504);
+    assert.equal(connections.find('graphdb', 'cache')?.isUp, true);
     await cache.execute('MATCH (n) RETURN n');
     await host.close();
   });
 
-  it('[5.1.6] an error of the work of a transaction comes out as it is and leaves the connection up', async () => {
+  test('[5.1.6] an error of the work of a transaction comes out as it is and leaves the connection up', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
     const host = new GraphHost();
@@ -53,28 +54,29 @@ describe('[5.1] health checks', () => {
         throw own;
       }),
     );
-    expect(error).toBe(own);
-    expect(connections.find('graphdb', 'cache')?.isUp).toBe(true);
+    assert.equal(error, own);
+    assert.equal(connections.find('graphdb', 'cache')?.isUp, true);
     cache.native.next = fakeLibraryError('unavailable', 'broken pipe');
-    await expect(cache.transaction((tx) => tx.execute('CREATE (n)'))).rejects.toBeInstanceOf(
+    await assert.rejects(
+      cache.transaction((tx) => tx.execute('CREATE (n)')),
       GraphUnavailableError,
     );
-    expect(connections.find('graphdb', 'cache')?.isUp).toBe(false);
+    assert.equal(connections.find('graphdb', 'cache')?.isUp, false);
     await host.close();
   });
 
-  it('[5.1.7] a throttled call is GraphQuotaError (429, 2026-11-15); it fails that call only', async () => {
+  test('[5.1.7] a throttled call is GraphQuotaError (429, 2026-11-15); it fails that call only', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
     const host = new GraphHost();
     await host.connect();
     cache.native.next = fakeLibraryError('quota', 'too many requests');
     const throttled = await testTool.rejectionOf(cache.execute('MATCH (n) RETURN n'));
-    expect(throttled).toBeInstanceOf(GraphQuotaError);
-    expect(throttled).toBeInstanceOf(TooManyRequestsError);
-    expect(throttled).not.toBeInstanceOf(ServiceUnavailableError);
-    expect((throttled as GraphQuotaError).params['$status']).toBe(429);
-    expect(connections.find('graphdb', 'cache')?.isUp).toBe(true);
+    assert.ok(throttled instanceof GraphQuotaError);
+    assert.ok(throttled instanceof TooManyRequestsError);
+    assert.ok(!(throttled instanceof ServiceUnavailableError));
+    assert.equal(throttled.params['$status'], 429);
+    assert.equal(connections.find('graphdb', 'cache')?.isUp, true);
     await cache.execute('MATCH (n) RETURN n');
     await host.close();
   });

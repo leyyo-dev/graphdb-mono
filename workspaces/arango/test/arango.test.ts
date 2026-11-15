@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -67,9 +68,9 @@ describe('[3.1] error mapping', () => {
   const arangoError = (errorNum: number, code = 400): Error =>
     Object.assign(new Error('failed'), { isArangoError: true, errorNum, code });
 
-  it('[3.1.1] maps the error numbers of ArangoDB', () => {
+  test('[3.1.1] maps the error numbers of ArangoDB', () => {
     const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
-    const cases: [number, unknown][] = [
+    const cases: [number, abstract new (...args: never[]) => object][] = [
       [1210, GraphConstraintError],
       [1200, GraphConflictError],
       [29, GraphConflictError],
@@ -82,29 +83,29 @@ describe('[3.1] error mapping', () => {
       [4, GraphDatabaseError],
     ];
     for (const [errorNum, cls] of cases) {
-      expect(db.mapError(arangoError(errorNum)), String(errorNum)).toBeInstanceOf(cls);
+      assert.ok(db.mapError(arangoError(errorNum)) instanceof cls, String(errorNum));
     }
-    expect(db.mapError(arangoError(0, 401))).toBeInstanceOf(GraphAuthenticationError);
+    assert.ok(db.mapError(arangoError(0, 401)) instanceof GraphAuthenticationError);
   });
 
-  it('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[3.1.2] a server that cannot be reached stops connect', async () => {
     const db = GraphdbArango.create().configure({ url: 'http://127.0.0.1:1' }).attach();
-    await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
-    expect(db.isConnected).toBe(false);
+    await assert.rejects(db.connect(), GraphUnavailableError);
+    assert.equal(db.isConnected, false);
   });
 
-  it('[3.1.3] a timed-out request, a 403 and a 408 / 504 are not GraphUnavailableError', () => {
+  test('[3.1.3] a timed-out request, a 403 and a 408 / 504 are not GraphUnavailableError', () => {
     const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
     const timedOut = new ResponseTimeoutError(undefined, new Request('http://localhost:8529'));
-    expect(db.mapError(timedOut)).toBeInstanceOf(GraphTimeoutError);
-    expect(db.mapError(arangoError(0, 403))).toBeInstanceOf(GraphAuthenticationError);
-    expect(db.mapError(arangoError(0, 408))).toBeInstanceOf(GraphTimeoutError);
-    expect(db.mapError(arangoError(0, 504))).toBeInstanceOf(GraphTimeoutError);
-    expect(db.mapError(arangoError(0, 403))).not.toBeInstanceOf(GraphUnavailableError);
+    assert.ok(db.mapError(timedOut) instanceof GraphTimeoutError);
+    assert.ok(db.mapError(arangoError(0, 403)) instanceof GraphAuthenticationError);
+    assert.ok(db.mapError(arangoError(0, 408)) instanceof GraphTimeoutError);
+    assert.ok(db.mapError(arangoError(0, 504)) instanceof GraphTimeoutError);
+    assert.ok(!(db.mapError(arangoError(0, 403)) instanceof GraphUnavailableError));
   });
 
-  it('[3.1.4] a 429 is GraphQuotaError (2026-11-15), not GraphUnavailableError', () => {
+  test('[3.1.4] a 429 is GraphQuotaError (2026-11-15), not GraphUnavailableError', () => {
     const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
-    expect(db.mapError(arangoError(0, 429))).toBeInstanceOf(GraphQuotaError);
+    assert.ok(db.mapError(arangoError(0, 429)) instanceof GraphQuotaError);
   });
 });

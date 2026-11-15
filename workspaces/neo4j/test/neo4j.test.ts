@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -57,20 +58,21 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
       graphs.$testReset();
     });
 
-    it('[2.4.1] an integer parameter is an Integer: LIMIT $limit works, a fraction stays a Float', async () => {
+    test('[2.4.1] an integer parameter is an Integer: LIMIT $limit works, a fraction stays a Float', async () => {
       const db = GraphdbNeo4j.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ i: number }>(
         'UNWIND range(1, $to) AS i RETURN i LIMIT $limit',
         { to: 5, limit: 2 },
       );
-      expect(rows).toEqual([{ i: 1 }, { i: 2 }]);
+      testMatch.same(rows, [{ i: 1 }, { i: 2 }]);
       const half = await db.execute<{ x: number }>('RETURN $x AS x', { x: 0.5 });
-      expect(half.rows).toEqual([{ x: 0.5 }]);
+      testMatch.same(half.rows, [{ x: 0.5 }]);
       await db.transaction(async (tx) => {
-        expect(
+        testMatch.same(
           (await tx.execute('UNWIND [1, 2, 3] AS i RETURN i LIMIT $n', { n: 1 })).rows,
-        ).toEqual([{ i: 1 }]);
+          [{ i: 1 }],
+        );
       });
       await db.close();
     });
@@ -86,9 +88,9 @@ describe('[3.1] error mapping', () => {
   const neo4jError = (code: string, message = 'failed'): Error =>
     Object.assign(new Error(message), { code });
 
-  it('[3.1.1] maps the codes of the server and of the driver', () => {
+  test('[3.1.1] maps the codes of the server and of the driver', () => {
     const db = GraphdbNeo4j.create().configure({ url: 'neo4j://localhost' }).attach();
-    const cases: [string, unknown][] = [
+    const cases: [string, abstract new (...args: never[]) => object][] = [
       ['Neo.ClientError.Schema.ConstraintValidationFailed', GraphConstraintError],
       ['Neo.TransientError.Transaction.DeadlockDetected', GraphConflictError],
       ['Neo.TransientError.General.DatabaseUnavailable', GraphUnavailableError],
@@ -101,22 +103,22 @@ describe('[3.1] error mapping', () => {
       ['Neo.DatabaseError.General.UnknownError', GraphDatabaseError],
     ];
     for (const [code, cls] of cases) {
-      expect(db.mapError(neo4jError(code)), code).toBeInstanceOf(cls);
+      assert.ok(db.mapError(neo4jError(code)) instanceof cls, code);
     }
-    expect(db.mapError(new Error('no code'))).toBeInstanceOf(GraphDatabaseError);
+    assert.ok(db.mapError(new Error('no code')) instanceof GraphDatabaseError);
   });
 
-  it('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[3.1.2] a server that cannot be reached stops connect', async () => {
     const db = GraphdbNeo4j.create()
       .configure({ url: 'bolt://127.0.0.1:1', user: 'x', password: 'x', connectTimeoutMs: 1000 })
       .attach();
-    await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
-    expect(db.isConnected).toBe(false);
+    await assert.rejects(db.connect(), GraphUnavailableError);
+    assert.equal(db.isConnected, false);
   });
 
-  it('[3.1.3] a timed-out query, a refused grant and a transient error of one query are not unavailable', () => {
+  test('[3.1.3] a timed-out query, a refused grant and a transient error of one query are not unavailable', () => {
     const db = GraphdbNeo4j.create().configure({ url: 'neo4j://localhost' }).attach();
-    const cases: [string, unknown][] = [
+    const cases: [string, abstract new (...args: never[]) => object][] = [
       ['Neo.ClientError.Transaction.TransactionTimedOut', GraphTimeoutError],
       ['Neo.ClientError.Security.Forbidden', GraphAuthenticationError],
       ['Neo.ClientError.Security.AuthorizationExpired', GraphAuthenticationError],
@@ -127,8 +129,8 @@ describe('[3.1] error mapping', () => {
     ];
     for (const [code, cls] of cases) {
       const error = db.mapError(neo4jError(code));
-      expect(error, code).toBeInstanceOf(cls);
-      expect(error, code).not.toBeInstanceOf(GraphUnavailableError);
+      assert.ok(error instanceof cls, code);
+      assert.ok(!(error instanceof GraphUnavailableError), code);
     }
   });
 });
@@ -140,7 +142,7 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] the main connection reads GRAPHDB_NEO4J_*, another name its own keys', () => {
+  test('[3.2.1] the main connection reads GRAPHDB_NEO4J_*, another name its own keys', () => {
     vi.stubEnv('GRAPHDB_NEO4J_URL', 'neo4j://db:7687');
     vi.stubEnv('GRAPHDB_NEO4J_POOL_MAX', '20');
     vi.stubEnv('GRAPHDB_NEO4J_SOCIAL_URL', 'neo4j://social:7687');
@@ -148,8 +150,8 @@ describe('[3.2] config', () => {
     const main = GraphdbNeo4j.create().configure(GRAPHDB_NEO4J_CONFIG).attach();
     const social = GraphdbNeo4j.create('social').configure(GRAPHDB_NEO4J_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({ url: 'neo4j://db:7687', pool: { max: 20 } });
-    expect(social.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), { url: 'neo4j://db:7687', pool: { max: 20 } });
+    testMatch.like(social.$leyyo.options(), {
       url: 'neo4j://social:7687',
       database: 'social',
     });
@@ -162,7 +164,7 @@ describe('[3.3] parameters', () => {
     vi.restoreAllMocks();
   });
 
-  it('[3.3.1] safe integers are sent as Integers, in arrays and objects too; other values stay', async () => {
+  test('[3.3.1] safe integers are sent as Integers, in arrays and objects too; other values stay', async () => {
     const sent: unknown[] = [];
     const session = {
       run: (_query: string, params: unknown) => {
@@ -190,15 +192,15 @@ describe('[3.3] parameters', () => {
       name: 'x',
     });
     const params = sent[0] as Record<string, unknown>;
-    expect(neo4j.isInt(params['limit'])).toBe(true);
-    expect(neo4j.integer.toNumber(params['limit'] as number)).toBe(10);
-    expect(params['ratio']).toBe(0.5);
-    expect(params['big']).toBe(2 ** 60);
-    expect(neo4j.isInt((params['ids'] as unknown[])[0])).toBe(true);
-    expect((params['ids'] as unknown[])[1]).toBe(2.5);
-    expect(neo4j.isInt((params['nested'] as Record<string, unknown>)['n'])).toBe(true);
-    expect(params['at']).toBe(at);
-    expect(params['name']).toBe('x');
+    assert.equal(neo4j.isInt(params['limit']), true);
+    assert.equal(neo4j.integer.toNumber(params['limit'] as number), 10);
+    assert.equal(params['ratio'], 0.5);
+    assert.equal(params['big'], 2 ** 60);
+    assert.equal(neo4j.isInt((params['ids'] as unknown[])[0]), true);
+    assert.equal((params['ids'] as unknown[])[1], 2.5);
+    assert.equal(neo4j.isInt((params['nested'] as Record<string, unknown>)['n']), true);
+    assert.equal(params['at'], at);
+    assert.equal(params['name'], 'x');
     await db.close();
   });
 });

@@ -1,7 +1,8 @@
 import type { ServerResponse } from 'node:http';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { DeveloperError, sourceHookTool, type SourceOpened } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -63,13 +64,13 @@ describe.skipIf(url === undefined)('[2] ArcadeDB server', () => {
       graphs.$testReset();
     });
 
-    it('[2.4.1] runs Cypher when the connection says so, and any language through native', async () => {
+    test('[2.4.1] runs Cypher when the connection says so, and any language through native', async () => {
       const db = GraphdbArcade.create('cypher')
         .configure({ ...server, language: 'cypher' })
         .attach();
       await db.connect();
-      expect((await db.execute('RETURN $n AS n', { n: 7 })).rows).toEqual([{ n: 7 }]);
-      expect(await db.native.query('SELECT 1 AS one', undefined, { language: 'sql' })).toEqual([
+      testMatch.same((await db.execute('RETURN $n AS n', { n: 7 })).rows, [{ n: 7 }]);
+      testMatch.same(await db.native.query('SELECT 1 AS one', undefined, { language: 'sql' }), [
         { one: 1 },
       ]);
       await db.ping();
@@ -113,26 +114,30 @@ describe('[3.1] against a fake server', () => {
     return db;
   }
 
-  it('[3.1.1] sends the command, its language and parameters with basic auth', async () => {
+  test('[3.1.1] sends the command, its language and parameters with basic auth', async () => {
     const db = await opened();
     reply = { status: 200, body: { result: [{ id: 1 }] } };
-    expect(await db.execute('SELECT FROM V WHERE id = :id', { id: 1 })).toEqual({
+    testMatch.same(await db.execute('SELECT FROM V WHERE id = :id', { id: 1 }), {
       rows: [{ id: 1 }],
     });
-    expect(fake.requests.map((r) => r.path)).toEqual(['/api/v1/query/kg', '/api/v1/command/kg']);
-    expect(fake.requests[1]?.headers.authorization).toBe(
+    testMatch.same(
+      fake.requests.map((r) => r.path),
+      ['/api/v1/query/kg', '/api/v1/command/kg'],
+    );
+    assert.equal(
+      fake.requests[1]?.headers.authorization,
       `Basic ${Buffer.from('root:secret').toString('base64')}`,
     );
-    expect(fake.requests[1]?.body).toEqual({
+    testMatch.same(fake.requests[1].body, {
       language: 'sql',
       command: 'SELECT FROM V WHERE id = :id',
       params: { id: 1 },
     });
   });
 
-  it('[3.1.2] maps the exceptions of the server and the statuses', async () => {
+  test('[3.1.2] maps the exceptions of the server and the statuses', async () => {
     const db = await opened('cypher');
-    const cases: [unknown, number, unknown][] = [
+    const cases: [unknown, number, abstract new (...args: never[]) => object][] = [
       ['com.arcadedb.exception.DuplicatedKeyException', 503, GraphConstraintError],
       ['com.arcadedb.exception.ConcurrentModificationException', 500, GraphConflictError],
       ['com.arcadedb.query.sql.parser.ParseException', 400, GraphQueryError],
@@ -146,30 +151,32 @@ describe('[3.1] against a fake server', () => {
     for (const [exception, status, cls] of cases) {
       reply = { status, body: { error: 'failed', exception } };
       const error = await testTool.rejectionOf(db.execute('RETURN 1'));
-      expect(error, String(exception)).toBeInstanceOf(cls);
-      expect((error as GraphDatabaseError).params).toMatchObject({ op: 'execute' });
+      assert.ok(error instanceof cls, String(exception));
+      testMatch.like((error as GraphDatabaseError).params, { op: 'execute' });
     }
-    expect((fake.requests.at(-1)?.body as { language: string }).language).toBe('cypher');
+    assert.equal((fake.requests.at(-1)?.body as { language: string }).language, 'cypher');
   });
 
-  it('[3.1.3] a server that cannot be reached stops connect', async () => {
+  test('[3.1.3] a server that cannot be reached stops connect', async () => {
     const db = GraphdbArcade.create()
       .configure({ url: 'http://127.0.0.1:1', database: 'kg' })
       .attach();
     const error = await testTool.rejectionOf(db.connect());
-    expect(error).toBeInstanceOf(GraphUnavailableError);
-    expect((error as GraphUnavailableError).params).toMatchObject({ op: 'connect' });
+    assert.ok(error instanceof GraphUnavailableError);
+    testMatch.like(error.params, { op: 'connect' });
   });
 
-  it('[3.1.4] an unknown language stops the attach', () => {
-    expect(() =>
-      GraphdbArcade.create()
-        .configure({ url: fake.url, database: 'kg', language: 'sparql' as ArcadeLanguage })
-        .attach(),
-    ).toThrow(DeveloperError);
+  test('[3.1.4] an unknown language stops the attach', () => {
+    assert.throws(
+      () =>
+        GraphdbArcade.create()
+          .configure({ url: fake.url, database: 'kg', language: 'sparql' as ArcadeLanguage })
+          .attach(),
+      DeveloperError,
+    );
   });
 
-  it('[3.1.5] the hook gets the password given in options as a digest, never in clear', async () => {
+  test('[3.1.5] the hook gets the password given in options as a digest, never in clear', async () => {
     const key = { id: 'k1', secret: 'hook-key' };
     const events: SourceOpened[] = [];
     const transport = testTool.transport();
@@ -177,22 +184,22 @@ describe('[3.1] against a fake server', () => {
     graphs.hook(transport);
     const db = await opened();
     await testTool.flush();
-    expect(events[0]).toMatchObject({
+    testMatch.like(events[0], {
       area: 'graphdb',
       tech: 'arcade',
       name: 'main',
       given: 'options',
       fields: { url: `${fake.url}/`, database: 'kg', user: 'root' },
     });
-    expect(events[0]?.fields['password']).toEqual(sourceHookTool.digest('secret', key));
-    expect(JSON.stringify(events)).not.toContain('"secret"');
+    testMatch.same(events[0]?.fields['password'], sourceHookTool.digest('secret', key));
+    assert.ok(!JSON.stringify(events).includes('"secret"'));
     // A hook without a key leaves the secret out.
-    expect(transport.sent[0]?.data).toMatchObject({ omitted: ['password'] });
-    expect(JSON.stringify(transport.sent)).not.toContain('"secret"');
+    testMatch.like(transport.sent[0]?.data, { omitted: ['password'] });
+    assert.ok(!JSON.stringify(transport.sent).includes('"secret"'));
     await db.close();
   });
 
-  it('[3.1.6] a timed-out query or a 408 / 504 is GraphTimeoutError, not unavailable', async () => {
+  test('[3.1.6] a timed-out query or a 408 / 504 is GraphTimeoutError, not unavailable', async () => {
     const db = await opened();
     const cases: [unknown, number][] = [
       ['com.arcadedb.exception.TimeoutException', 500],
@@ -202,18 +209,18 @@ describe('[3.1] against a fake server', () => {
     for (const [exception, status] of cases) {
       reply = { status, body: { error: 'failed', exception } };
       const error = await testTool.rejectionOf(db.execute('RETURN 1'));
-      expect(error, `${String(exception)} ${String(status)}`).toBeInstanceOf(GraphTimeoutError);
-      expect(error).not.toBeInstanceOf(GraphUnavailableError);
+      assert.ok(error instanceof GraphTimeoutError, `${String(exception)} ${String(status)}`);
+      assert.ok(!(error instanceof GraphUnavailableError));
     }
     await db.close();
   });
 
-  it('[3.1.7] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
+  test('[3.1.7] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
     const db = await opened();
     reply = { status: 0, body: undefined };
     const error = await testTool.rejectionOf(db.execute('RETURN 1'));
-    expect(error).toBeInstanceOf(GraphUnavailableError);
-    expect((error as GraphUnavailableError).params).toMatchObject({ op: 'execute' });
+    assert.ok(error instanceof GraphUnavailableError);
+    testMatch.like(error.params, { op: 'execute' });
     await db.close();
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-arango",
-  "version": "4.1.21",
+  "version": "4.1.22",
   "description": "The ArangoDB driver of the Leyyo graph base, on arangojs (AQL)",
   "keywords": [
     "leyyo",

@@ -1,7 +1,8 @@
 import type { ServerResponse } from 'node:http';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -77,39 +78,40 @@ describe('[3.1] against a fake server', () => {
   const credentials = () =>
     Promise.resolve({ accessKeyId: 'AKIDTEST', secretAccessKey: 'secret', sessionToken: 'token' });
 
-  it('[3.1.1] sends the query and its parameters as a form, unsigned without IAM', async () => {
+  test('[3.1.1] sends the query and its parameters as a form, unsigned without IAM', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     reply = { status: 200, body: { results: [{ n: 7 }] } };
-    expect(await db.execute('RETURN $n AS n', { n: 7 })).toEqual({ rows: [{ n: 7 }] });
+    testMatch.same(await db.execute('RETURN $n AS n', { n: 7 }), { rows: [{ n: 7 }] });
     const last = fake.requests.at(-1);
     const form = new URLSearchParams(last?.text);
-    expect(last?.path).toBe('/openCypher');
-    expect(form.get('query')).toBe('RETURN $n AS n');
-    expect(JSON.parse(form.get('parameters') ?? '')).toEqual({ n: 7 });
-    expect(last?.headers.authorization).toBeUndefined();
+    assert.equal(last?.path, '/openCypher');
+    assert.equal(form.get('query'), 'RETURN $n AS n');
+    testMatch.same(JSON.parse(form.get('parameters') ?? ''), { n: 7 });
+    assert.equal(last.headers.authorization, undefined);
   });
 
-  it('[3.1.2] signs every request with SigV4 for neptune-db when IAM is on', async () => {
+  test('[3.1.2] signs every request with SigV4 for neptune-db when IAM is on', async () => {
     const db = GraphdbNeptune.create()
       .configure({ url: fake.url, isIam: true, region: 'eu-west-1', credentials })
       .attach();
     await db.connect();
     await db.ping();
     for (const request of fake.requests) {
-      expect(request.headers.authorization).toMatch(
+      assert.match(
+        request.headers.authorization ?? '',
         /^AWS4-HMAC-SHA256 Credential=AKIDTEST\/\d{8}\/eu-west-1\/neptune-db\/aws4_request, SignedHeaders=.*host/,
       );
-      expect(request.headers['x-amz-date']).toMatch(/^\d{8}T\d{6}Z$/);
-      expect(request.headers['x-amz-security-token']).toBe('token');
+      assert.match(String(request.headers['x-amz-date']), /^\d{8}T\d{6}Z$/);
+      assert.equal(request.headers['x-amz-security-token'], 'token');
     }
-    expect(fake.requests).toHaveLength(2);
+    assert.equal(fake.requests.length, 2);
   });
 
-  it('[3.1.3] maps the codes of Neptune and the statuses', async () => {
+  test('[3.1.3] maps the codes of Neptune and the statuses', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
-    const cases: [string | undefined, number, unknown][] = [
+    const cases: [string | undefined, number, abstract new (...args: never[]) => object][] = [
       ['ConstraintViolationException', 400, GraphConstraintError],
       ['ConcurrentModificationException', 500, GraphConflictError],
       ['MalformedQueryException', 400, GraphQueryError],
@@ -121,25 +123,26 @@ describe('[3.1] against a fake server', () => {
     for (const [code, status, cls] of cases) {
       reply = { status, body: { code, detailedMessage: 'failed', requestId: 'r-1' } };
       const error = await testTool.rejectionOf(db.execute('RETURN 1'));
-      expect(error, String(code)).toBeInstanceOf(cls);
-      expect((error as GraphDatabaseError).params).toMatchObject({ op: 'execute' });
+      assert.ok(error instanceof cls, String(code));
+      testMatch.like((error as GraphDatabaseError).params, { op: 'execute' });
     }
   });
 
-  it('[3.1.4] a cluster that cannot be reached stops connect', async () => {
+  test('[3.1.4] a cluster that cannot be reached stops connect', async () => {
     const db = GraphdbNeptune.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     const error = await testTool.rejectionOf(db.connect());
-    expect(error).toBeInstanceOf(GraphUnavailableError);
-    expect((error as GraphUnavailableError).params).toMatchObject({ op: 'connect' });
+    assert.ok(error instanceof GraphUnavailableError);
+    testMatch.like(error.params, { op: 'connect' });
   });
 
-  it('[3.1.5] IAM without a region stops the attach', () => {
-    expect(() =>
-      GraphdbNeptune.create().configure({ url: fake.url, isIam: true }).attach(),
-    ).toThrow(DeveloperError);
+  test('[3.1.5] IAM without a region stops the attach', () => {
+    assert.throws(
+      () => GraphdbNeptune.create().configure({ url: fake.url, isIam: true }).attach(),
+      DeveloperError,
+    );
   });
 
-  it('[3.1.6] a time limit and a 408 / 504 fail the call as GraphTimeoutError', async () => {
+  test('[3.1.6] a time limit and a 408 / 504 fail the call as GraphTimeoutError', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     const cases: [string | undefined, number][] = [
@@ -150,21 +153,21 @@ describe('[3.1] against a fake server', () => {
     for (const [code, status] of cases) {
       reply = { status, body: { code, detailedMessage: 'failed' } };
       const error = await testTool.rejectionOf(db.execute('RETURN 1'));
-      expect(error, `${String(code)} ${String(status)}`).toBeInstanceOf(GraphTimeoutError);
-      expect(error).not.toBeInstanceOf(GraphUnavailableError);
+      assert.ok(error instanceof GraphTimeoutError, `${String(code)} ${String(status)}`);
+      assert.ok(!(error instanceof GraphUnavailableError));
     }
   });
 
-  it('[3.1.7] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
+  test('[3.1.7] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     reply = { status: 0, body: undefined };
     const error = await testTool.rejectionOf(db.execute('RETURN 1'));
-    expect(error).toBeInstanceOf(GraphUnavailableError);
-    expect((error as GraphUnavailableError).params).toMatchObject({ op: 'execute' });
+    assert.ok(error instanceof GraphUnavailableError);
+    testMatch.like(error.params, { op: 'execute' });
   });
 
-  it('[3.1.8] throttling and a 429 fail the call as GraphQuotaError (429, 2026-11-15)', async () => {
+  test('[3.1.8] throttling and a 429 fail the call as GraphQuotaError (429, 2026-11-15)', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     const cases: [string | undefined, number][] = [
@@ -175,8 +178,8 @@ describe('[3.1] against a fake server', () => {
     for (const [code, status] of cases) {
       reply = { status, body: { code, detailedMessage: 'failed' } };
       const error = await testTool.rejectionOf(db.execute('RETURN 1'));
-      expect(error, `${String(code)} ${String(status)}`).toBeInstanceOf(GraphQuotaError);
-      expect(error).not.toBeInstanceOf(GraphUnavailableError);
+      assert.ok(error instanceof GraphQuotaError, `${String(code)} ${String(status)}`);
+      assert.ok(!(error instanceof GraphUnavailableError));
     }
   });
 });
@@ -188,14 +191,14 @@ describe('[3.2] config', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.2.1] AWS_REGION is the alias of GRAPHDB_NEPTUNE_REGION', () => {
+  test('[3.2.1] AWS_REGION is the alias of GRAPHDB_NEPTUNE_REGION', () => {
     vi.stubEnv('GRAPHDB_NEPTUNE_REGION', undefined);
     vi.stubEnv('GRAPHDB_NEPTUNE_URL', 'https://neptune:8182');
     vi.stubEnv('GRAPHDB_NEPTUNE_IS_IAM', 'true');
     vi.stubEnv('AWS_REGION', 'eu-west-1');
     const db = GraphdbNeptune.create().configure(GRAPHDB_NEPTUNE_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(db.$leyyo.options()).toMatchObject({
+    testMatch.like(db.$leyyo.options(), {
       url: 'https://neptune:8182',
       isIam: true,
       region: 'eu-west-1',

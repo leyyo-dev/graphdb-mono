@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
   GraphConstraintError,
@@ -79,47 +81,48 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
   });
 
   describe(`[${n}.1] execute`, () => {
-    it(`[${n}.1.1] adds records`, async () => {
+    test(`[${n}.1.1] adds records`, async () => {
       await dialect.insert(db, scope, { id: 1, name: 'one' });
       await dialect.insert(db, scope, { id: 2, name: 'two' });
-      expect(await dialect.selectAll(db, scope)).toEqual([
+      testMatch.same(await dialect.selectAll(db, scope), [
         { id: 1, name: 'one' },
         { id: 2, name: 'two' },
       ]);
     });
 
-    it(`[${n}.1.2] changes a record`, async () => {
+    test(`[${n}.1.2] changes a record`, async () => {
       await dialect.rename(db, scope, { id: 2, name: 'second' });
-      expect(await dialect.selectAll(db, scope)).toEqual([
+      testMatch.same(await dialect.selectAll(db, scope), [
         { id: 1, name: 'one' },
         { id: 2, name: 'second' },
       ]);
     });
 
-    it(`[${n}.1.3] answers the ping`, async () => {
-      await expect(db.ping()).resolves.toBeUndefined();
+    test(`[${n}.1.3] answers the ping`, async () => {
+      await assert.doesNotReject(db.ping());
     });
   });
 
   describe(`[${n}.2] errors`, () => {
-    it.skipIf(!dialect.hasConstraints)(
+    test.skipIf(!dialect.hasConstraints)(
       `[${n}.2.1] a second record of the same id is GraphConstraintError`,
       async () => {
-        await expect(dialect.insert(db, scope, { id: 1, name: 'again' })).rejects.toThrow(
+        await assert.rejects(
+          dialect.insert(db, scope, { id: 1, name: 'again' }),
           GraphConstraintError,
         );
       },
     );
 
-    it.skipIf(dialect.wrong === undefined)(
+    test.skipIf(dialect.wrong === undefined)(
       `[${n}.2.2] a wrong query is GraphQueryError naming the connection and the operation`,
       async () => {
         const error = await db.execute(dialect.wrong ?? '').then(
           () => undefined,
           (e: unknown) => e,
         );
-        expect(error).toBeInstanceOf(GraphQueryError);
-        expect((error as GraphQueryError).params).toMatchObject({
+        assert.ok(error instanceof GraphQueryError);
+        testMatch.like(error.params, {
           database: db.name,
           op: 'execute',
         });
@@ -130,7 +133,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
   describe(`[${n}.5] transactions`, () => {
     const { transaction } = dialect;
 
-    it.skipIf(transaction === false)(
+    test.skipIf(transaction === false)(
       `[${n}.5.1] the queries of a transaction are committed together when its work ends`,
       async () => {
         const answer = await db.transaction(
@@ -141,13 +144,13 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
           },
           transaction === false ? {} : transaction(scope),
         );
-        expect(answer).toBe('done');
+        assert.equal(answer, 'done');
         const ids = (await dialect.selectAll(db, scope)).map((r) => r.id);
-        expect(ids).toEqual(expect.arrayContaining([31, 32]));
+        testMatch.same(ids, testMatch.someOf([31, 32]));
       },
     );
 
-    it.skipIf(transaction === false)(
+    test.skipIf(transaction === false)(
       `[${n}.5.2] a work that throws rolls every query back, and its error comes out`,
       async () => {
         const failure = await db
@@ -162,38 +165,37 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
             () => undefined,
             (e: unknown) => e,
           );
-        expect(failure).toBeInstanceOf(GraphQueryError);
+        assert.ok(failure instanceof GraphQueryError);
         const ids = (await dialect.selectAll(db, scope)).map((r) => r.id);
-        expect(ids).not.toContain(41);
+        assert.ok(!ids.includes(41));
       },
     );
 
-    it.skipIf(transaction !== false)(
+    test.skipIf(transaction !== false)(
       `[${n}.5.3] a database without transactions refuses one with a developer error`,
       async () => {
-        await expect(db.transaction(() => Promise.resolve(1))).rejects.toThrow(
-          expect.objectContaining({ code: 'leyyo.graphdb.no-transactions' }),
+        await assert.rejects(
+          db.transaction(() => Promise.resolve(1)),
+          testMatch.error({ code: 'leyyo.graphdb.no-transactions' }),
         );
       },
     );
   });
 
   describe(`[${n}.3] connection`, () => {
-    it(`[${n}.3.1] gives the native client while open`, () => {
-      expect(db.isConnected).toBe(true);
-      expect(db.native).toBeDefined();
+    test(`[${n}.3.1] gives the native client while open`, () => {
+      assert.equal(db.isConnected, true);
+      assert.notEqual(db.native, undefined);
     });
 
-    it(`[${n}.3.2] a closed connection runs nothing and has no native client`, async () => {
+    test(`[${n}.3.2] a closed connection runs nothing and has no native client`, async () => {
       const other = target.attach(`suite-${n}-${suffix}-closed`);
       await other.connect();
       await other.close();
-      expect(other.isConnected).toBe(false);
-      await expect(other.execute(dialect.wrong ?? 'RETURN 1')).rejects.toThrow(
-        GraphUnavailableError,
-      );
-      await expect(other.ping()).rejects.toThrow(GraphUnavailableError);
-      expect(() => other.native).toThrow(DeveloperError);
+      assert.equal(other.isConnected, false);
+      await assert.rejects(other.execute(dialect.wrong ?? 'RETURN 1'), GraphUnavailableError);
+      await assert.rejects(other.ping(), GraphUnavailableError);
+      assert.throws(() => other.native, DeveloperError);
     });
   });
 }

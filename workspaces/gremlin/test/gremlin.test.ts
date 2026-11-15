@@ -1,7 +1,8 @@
 import { createServer, type Socket } from 'node:net';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -119,9 +120,9 @@ describe('[3.1] error mapping', () => {
   const responseError = (statusCode: number, message = 'failed'): Error =>
     Object.assign(new Error(message), { statusCode });
 
-  it('[3.1.1] maps the status codes and the messages of the providers', () => {
+  test('[3.1.1] maps the status codes and the messages of the providers', () => {
     const db = GraphdbGremlin.create().configure({ url: 'ws://localhost:8182/gremlin' }).attach();
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [responseError(597, 'Vertex with id already exists: 1'), GraphConstraintError],
       [
         responseError(500, 'Adding this property for key [id] violates a uniqueness constraint'),
@@ -143,19 +144,19 @@ describe('[3.1] error mapping', () => {
       ],
     ];
     for (const [error, cls] of cases) {
-      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, error.message);
     }
   });
 
-  it('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[3.1.2] a server that cannot be reached stops connect', async () => {
     const db = GraphdbGremlin.create().configure({ url: 'ws://127.0.0.1:1/gremlin' }).attach();
-    await expect(db.connect()).rejects.toThrow(GraphUnavailableError);
-    expect(db.isConnected).toBe(false);
+    await assert.rejects(db.connect(), GraphUnavailableError);
+    assert.equal(db.isConnected, false);
   });
 
-  it('[3.1.3] the status decides first; a script error is never a conflict for a word in it', () => {
+  test('[3.1.3] the status decides first; a script error is never a conflict for a word in it', () => {
     const db = GraphdbGremlin.create().configure({ url: 'ws://localhost:8182/gremlin' }).attach();
-    const cases: [Error, unknown][] = [
+    const cases: [Error, abstract new (...args: never[]) => object][] = [
       [responseError(597, 'No such property: lock for class: Script1'), GraphQueryError],
       [responseError(597, 'conflict is not defined'), GraphQueryError],
       [responseError(498, 'duplicate binding: lock'), GraphQueryError],
@@ -166,7 +167,7 @@ describe('[3.1] error mapping', () => {
       [responseError(500, 'Conflict: element modified in another transaction'), GraphConflictError],
     ];
     for (const [error, cls] of cases) {
-      expect(db.mapError(error), error.message).toBeInstanceOf(cls);
+      assert.ok(db.mapError(error) instanceof cls, error.message);
     }
   });
 });
@@ -193,7 +194,7 @@ describe('[3.2] sessions without a server', () => {
     return { db, opens, closes };
   }
 
-  it('[3.2.1] a session that cannot open is closed', async () => {
+  test('[3.2.1] a session that cannot open is closed', async () => {
     const { db, opens, closes } = await opened(() => Promise.resolve(resultOf(true)));
     const sessions: unknown[] = [];
     opens.mockImplementation(function (this: unknown) {
@@ -201,14 +202,15 @@ describe('[3.2] sessions without a server', () => {
       return Promise.reject(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }));
     });
     closes.mockClear();
-    await expect(db.transaction(() => Promise.resolve(1))).rejects.toBeInstanceOf(
+    await assert.rejects(
+      db.transaction(() => Promise.resolve(1)),
       GraphUnavailableError,
     );
-    expect(sessions).toHaveLength(1);
-    expect(closes.mock.contexts).toContain(sessions[0]);
+    assert.equal(sessions.length, 1);
+    assert.ok(closes.mock.contexts.includes(sessions[0]));
   });
 
-  it('[3.2.2] a network failure of the transactions question is not kept; an answer is', async () => {
+  test('[3.2.2] a network failure of the transactions question is not kept; an answer is', async () => {
     let calls = 0;
     const { db } = await opened((script) => {
       if (script.startsWith('graph.features()')) {
@@ -219,16 +221,19 @@ describe('[3.2] sessions without a server', () => {
       }
       return Promise.resolve(resultOf(1));
     });
-    await expect(db.transaction(() => Promise.resolve(1))).rejects.toBeInstanceOf(
+    await assert.rejects(
+      db.transaction(() => Promise.resolve(1)),
       GraphUnavailableError,
     );
-    await expect(db.transaction(() => Promise.resolve(1))).rejects.toThrow(
-      expect.objectContaining({ code: 'leyyo.graphdb.no-transactions' }),
+    await assert.rejects(
+      db.transaction(() => Promise.resolve(1)),
+      testMatch.error({ code: 'leyyo.graphdb.no-transactions' }),
     );
-    await expect(db.transaction(() => Promise.resolve(1))).rejects.toThrow(
-      expect.objectContaining({ code: 'leyyo.graphdb.no-transactions' }),
+    await assert.rejects(
+      db.transaction(() => Promise.resolve(1)),
+      testMatch.error({ code: 'leyyo.graphdb.no-transactions' }),
     );
-    expect(calls).toBe(2);
+    assert.equal(calls, 2);
   });
 });
 
@@ -237,7 +242,7 @@ describe.skipIf(txEnv['url'] === undefined)('[5.1] sessions', () => {
     graphs.$testReset();
   });
 
-  it('[5.1.1] a write of a transaction is seen inside it, outside only once committed', async () => {
+  test('[5.1.1] a write of a transaction is seen inside it, outside only once committed', async () => {
     const db = GraphdbGremlin.create('gremlin-tx-isolation').configure(txServer).attach();
     await db.connect();
     const label = `iso${String(Date.now())}`;
@@ -248,10 +253,10 @@ describe.skipIf(txEnv['url'] === undefined)('[5.1] sessions', () => {
     try {
       await db.transaction(async (tx) => {
         await tx.execute('g.addV(lbl)', { lbl: label });
-        expect(await count(tx)).toBe(1);
-        expect(await count(db)).toBe(0);
+        assert.equal(await count(tx), 1);
+        assert.equal(await count(db), 0);
       });
-      expect(await count(db)).toBe(1);
+      assert.equal(await count(db), 1);
     } finally {
       await db.execute('g.V().hasLabel(lbl).drop()', { lbl: label });
     }
@@ -267,10 +272,10 @@ describe('[3.3] request timeout', () => {
 
   const never = (): Promise<never> => new Promise<never>(() => undefined);
 
-  it('[3.3.1] GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS is 60000 by default and read from the config', () => {
-    expect(GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS).toBe(60_000);
+  test('[3.3.1] GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS is 60000 by default and read from the config', () => {
+    assert.equal(GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS, 60_000);
     config.load({ sources: [testTool.source({ GRAPHDB_GREMLIN_URL: 'ws://db:8182/gremlin' })] });
-    expect(config.get(GraphdbGremlinConfig).requestTimeoutMs).toBe(60_000);
+    assert.equal(config.get(GraphdbGremlinConfig).requestTimeoutMs, 60_000);
     config.$testReset();
     config.load({
       sources: [
@@ -280,10 +285,10 @@ describe('[3.3] request timeout', () => {
         }),
       ],
     });
-    expect(config.get(GraphdbGremlinConfig).requestTimeoutMs).toBe(250);
+    assert.equal(config.get(GraphdbGremlinConfig).requestTimeoutMs, 250);
   });
 
-  it('[3.3.2] a request without an answer fails in time with GraphTimeoutError; the client is replaced', async () => {
+  test('[3.3.2] a request without an answer fails in time with GraphTimeoutError; the client is replaced', async () => {
     const proto = gremlin.driver.Client.prototype;
     vi.spyOn(proto, 'open').mockResolvedValue(undefined);
     const closes = vi.spyOn(proto, 'close').mockResolvedValue(undefined);
@@ -301,17 +306,17 @@ describe('[3.3] request timeout', () => {
     lost.add(first);
     const startedAt = Date.now();
     const error = await testTool.rejectionOf(() => db.execute('g.V().count()'));
-    expect(error).toBeInstanceOf(GraphTimeoutError);
-    expect(error).not.toBeInstanceOf(GraphUnavailableError);
-    expect(Date.now() - startedAt).toBeLessThan(1000);
-    expect(db.native).not.toBe(first);
-    expect(closes.mock.contexts).toContain(first);
+    assert.ok(error instanceof GraphTimeoutError);
+    assert.ok(!(error instanceof GraphUnavailableError));
+    assert.ok(Date.now() - startedAt < 1000);
+    assert.notEqual(db.native, first);
+    assert.ok(closes.mock.contexts.includes(first));
     submits.mockClear();
-    await expect(db.execute('g.V().count()')).resolves.toEqual({ rows: [1] });
-    expect(submits.mock.contexts[0]).toBe(db.native);
+    testMatch.same(await db.execute('g.V().count()'), { rows: [1] });
+    assert.equal(submits.mock.contexts[0], db.native);
   });
 
-  it('[3.3.3] the ping, the transactions question and a commit are bounded too', async () => {
+  test('[3.3.3] the ping, the transactions question and a commit are bounded too', async () => {
     const proto = gremlin.driver.Client.prototype;
     vi.spyOn(proto, 'open').mockResolvedValue(undefined);
     vi.spyOn(proto, 'close').mockResolvedValue(undefined);
@@ -326,17 +331,19 @@ describe('[3.3] request timeout', () => {
       .configure({ url: 'ws://127.0.0.1:1/gremlin', requestTimeoutMs: 100 })
       .attach();
     await db.connect();
-    await expect(db.transaction(() => Promise.resolve(1))).rejects.toBeInstanceOf(
+    await assert.rejects(
+      db.transaction(() => Promise.resolve(1)),
       GraphTimeoutError,
     );
     isLost = true;
-    await expect(db.ping()).rejects.toBeInstanceOf(GraphTimeoutError);
-    await expect(db.transaction(() => Promise.resolve(1))).rejects.toBeInstanceOf(
+    await assert.rejects(db.ping(), GraphTimeoutError);
+    await assert.rejects(
+      db.transaction(() => Promise.resolve(1)),
       GraphTimeoutError,
     );
   });
 
-  it('[3.3.4] the request timeout is never shorter than queryTimeoutMs and 5 seconds; 0 is off', async () => {
+  test('[3.3.4] the request timeout is never shorter than queryTimeoutMs and 5 seconds; 0 is off', async () => {
     const proto = gremlin.driver.Client.prototype;
     vi.spyOn(proto, 'open').mockResolvedValue(undefined);
     vi.spyOn(proto, 'close').mockResolvedValue(undefined);
@@ -365,11 +372,11 @@ describe('[3.3] request timeout', () => {
     await slow.connect();
     await off.connect();
     isLost = true;
-    expect(await outcome(slow)).toBe('waiting');
-    expect(await outcome(off)).toBe('waiting');
+    assert.equal(await outcome(slow), 'waiting');
+    assert.equal(await outcome(off), 'waiting');
   });
 
-  it('[3.3.5] opening on a server that never answers the handshake fails in time', async () => {
+  test('[3.3.5] opening on a server that never answers the handshake fails in time', async () => {
     const sockets = new Set<Socket>();
     const server = createServer((socket) => {
       sockets.add(socket);
@@ -383,8 +390,8 @@ describe('[3.3] request timeout', () => {
         .configure({ url: `ws://127.0.0.1:${String(port)}/gremlin`, requestTimeoutMs: 200 })
         .attach();
       const startedAt = Date.now();
-      await expect(db.connect()).rejects.toBeInstanceOf(GraphTimeoutError);
-      expect(Date.now() - startedAt).toBeLessThan(2000);
+      await assert.rejects(db.connect(), GraphTimeoutError);
+      assert.ok(Date.now() - startedAt < 2000);
     } finally {
       for (const socket of sockets) {
         socket.destroy();
