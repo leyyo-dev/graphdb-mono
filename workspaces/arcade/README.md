@@ -36,8 +36,24 @@
 
 # @leyyo/graphdb-arcade
 
-The ArcadeDB driver of `@leyyo/graphdb`, on ArcadeDB's HTTP API through Node's `fetch`; there is
-no Node.js library of ArcadeDB to install.
+The ArcadeDB driver of `@leyyo/graphdb`, on ArcadeDB's HTTP API through the `http-client` provider
+of `@leyyo/http`; there is no Node.js library of ArcadeDB to install.
+
+**Breaking (2026-11-16):** requests go through the provider of the `http-client` area of
+`@leyyo/http`, never through `fetch` itself (the leyyo `htp.2.2` rule). The application installs
+`@leyyo/http` (a peer dependency now) and one provider package, and attaches the provider once at
+startup, before the graph connections open:
+
+```ts
+import { FetchProvider } from '@leyyo/http-fetch'; // or -axios, -undici, -got, -ky, -superagent
+
+FetchProvider.create().attach();
+```
+
+Without one, `connect` fails with the `DeveloperError` `leyyo.graphdb.http.missing-provider`. The
+query timeout (`queryTimeoutMs`) still bounds every request, its body included; without it the
+provider's `timeoutMs` (`.client({ timeoutMs })`, `HTTP_CLIENT_TIMEOUT_MS`) applies. Only a
+`maxResponseBytes` the provider was given limits an answer.
 
 ```ts
 import { GRAPHDB_ARCADE_CONFIG, GraphdbArcade } from '@leyyo/graphdb-arcade';

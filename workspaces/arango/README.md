@@ -54,7 +54,16 @@ await social.execute('INSERT { name: @name } INTO @@users', { '@users': 'users',
 Queries are AQL with `@name` parameters (`@@name` for a collection); the rows are the items of the
 cursor. `native` is arangojs's `Database`: collections, graphs and transactions go through it, and
 `social.mapError(e)` turns its errors into the error classes of `@leyyo/graphdb`. arangojs makes a
-request per call, so `connectTimeoutMs` is not used.
+request per call, so `connectTimeoutMs` is not used. ArangoDB kills a query after
+`queryTimeoutMs` itself (`maxRuntime`, in whole seconds), and arangojs waits that long and a grace
+for every request (unless `.native({ timeout })` gives its own), so no query is left running on
+the server after the client gave up.
+
+Integers beyond 2^53 lose digits: arangojs parses every answer with `Response.json()` and offers
+no hook for the parse (its `afterResponse` sees the response before the parse, but changing how
+the library reads it would reach into its internals), so the org's rule of integers beyond 2^53
+as text cannot be kept here. Store such values as strings, or return them as strings from the
+query (`TO_STRING(doc.big)`).
 
 <!-- lists:start -->
 

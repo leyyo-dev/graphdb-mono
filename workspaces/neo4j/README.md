@@ -55,11 +55,20 @@ await main.execute('MATCH (p:Person {id: $id}) SET p.name = $name', { id: 7, nam
 
 Queries are Cypher with `$name` parameters, each run as an auto-commit query in a write session,
 so schema changes and `CALL { ... } IN TRANSACTIONS` work too. A row is a record as an object;
-integers come back as numbers (`.native({ disableLosslessIntegers: false })` keeps neo4j's
-`Integer`). A parameter that is a safe integer goes out as an `Integer`, in arrays and plain
+integers are read whole and come back as numbers up to 2^53 and as the string of their digits
+beyond it (`9007199254740993` → `'9007199254740993'`), in lists, maps and the properties of nodes,
+relationships and paths too; the fields of temporal and spatial values stay numbers.
+`.native({ disableLosslessIntegers: false })` keeps neo4j's `Integer`, `disableLosslessIntegers:
+true` the driver's numbers (beyond 2^53 they lose digits). A parameter that is a safe integer goes out as an `Integer`, in arrays and plain
 objects too, so `LIMIT $limit` and integer properties work; other numbers go out as `Float`. `native` is the driver; transactions go through its sessions, and
 `main.mapError(e)` turns their errors into the error classes of `@leyyo/graphdb`. The driver has
 no idle timeout, so `pool.idleTimeoutMs` is not used.
+
+The server stops a query or a transaction after `queryTimeoutMs` itself (its transaction
+timeout; it checks every 2 seconds). The client waits that long and 3 seconds more (5 % for long
+limits): a request still without an answer then fails with `GraphTimeoutError` (504; the
+connection stays up), and the driver of the connection is replaced by a new one, since its socket
+no longer answers. Memgraph works the same way.
 
 <!-- lists:start -->
 

@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { DeveloperError, sourceHookTool, type SourceOpened } from '@leyyo/core';
+import { DeveloperError, provider, sourceHookTool, type SourceOpened } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -22,6 +22,17 @@ import {
 } from '@leyyo/graphdb-arcade';
 import type { TestHttpServer } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';
+import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
+import { FetchProvider } from '@leyyo/http-fetch';
+
+// The drivers send through the http-client provider the application attaches.
+beforeAll(() => {
+  FetchProvider.create().attach();
+});
+
+afterAll(() => {
+  provider.$testClear('http-client');
+});
 
 // Runs against a real server when GRAPHDB_ARCADE_URL is set (http://host:2480, with
 // GRAPHDB_ARCADE_DATABASE, _USER and _PASSWORD); skipped otherwise.
@@ -221,6 +232,46 @@ describe('[3.1] against a fake server', () => {
     const error = await testTool.rejectionOf(db.execute('RETURN 1'));
     assert.ok(error instanceof GraphUnavailableError);
     testMatch.like(error.params, { op: 'execute' });
+    await db.close();
+  });
+  test('[3.1.8] without an http-client provider, connect fails with a DeveloperError and its fix', async () => {
+    provider.$testClear('http-client');
+    try {
+      const db = GraphdbArcade.create().configure({ url: fake.url, database: 'kg' }).attach();
+      const error = await testTool.rejectionOf(db.connect());
+      assert.ok(error instanceof DeveloperError);
+      testMatch.like(error.params, { provider: 'HttpClientProvider' });
+      assert.match(String(error.params['fix']), /FetchProvider\.create\(\)\.attach\(\)/);
+      assert.equal(fake.requests.length, 0);
+    } finally {
+      FetchProvider.create().attach();
+    }
+  });
+
+  test('[3.1.9] a timeout of the http-client provider is GraphTimeoutError, a network failure unavailable', () => {
+    const db = GraphdbArcade.create().configure({ url: fake.url, database: 'kg' }).attach();
+    const late = db.mapError(
+      new HttpClientTimeoutError({ method: 'POST', url: fake.url }),
+      'execute',
+    );
+    assert.ok(late instanceof GraphTimeoutError);
+    testMatch.like(late.params, { op: 'execute' });
+    const lost = db.mapError(new HttpClientNetworkError({ method: 'POST', url: fake.url }), 'ping');
+    assert.ok(lost instanceof GraphUnavailableError);
+    testMatch.like(lost.params, { op: 'ping' });
+  });
+
+  test('[3.1.10] an ok answer that is no JSON object fails as GraphDatabaseError, never as no rows', async () => {
+    const db = await opened();
+    for (const body of ['<html>proxy</html>', '[1, 2]', '"text"']) {
+      reply = { status: 200, body };
+      const error = await testTool.rejectionOf(db.execute('RETURN 1'));
+      assert.ok(error instanceof GraphDatabaseError, body);
+      assert.ok(!(error instanceof GraphUnavailableError), body);
+      testMatch.like(error.params, { op: 'execute' });
+    }
+    reply = { status: 200, body: '' };
+    testMatch.same(await db.execute('RETURN 1'), { rows: [] });
     await db.close();
   });
 });

@@ -76,6 +76,49 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
       });
       await db.close();
     });
+
+    test('[2.4.2] the server stops a query after queryTimeoutMs; the client hears GraphTimeoutError before its own limit', async () => {
+      const db = GraphdbNeo4j.create('slow')
+        .configure({ ...server, queryTimeoutMs: 1500 })
+        .attach();
+      await db.connect();
+      const driver = db.native;
+      const startedAt = Date.now();
+      const error = await testTool.rejectionOf(
+        // Streams 10^10 rows over two small lists: long, but light on memory.
+        db.execute(
+          'UNWIND range(1, 100000) AS a UNWIND range(1, 100000) AS b WITH a, b WHERE a + b < 0 RETURN count(*) AS n',
+        ),
+      );
+      const tookMs = Date.now() - startedAt;
+      assert.ok(error instanceof GraphTimeoutError, String(error));
+      // The client waits 4.5 s (1.5 s and a grace of 3 s); the server's own stop comes first, so
+      // the driver is kept.
+      assert.ok(tookMs < 4500, String(tookMs));
+      assert.equal(db.native, driver);
+      testMatch.same(await db.execute('RETURN 1 AS n'), { rows: [{ n: 1 }] });
+      await db.close();
+    }, 15_000);
+
+    test('[2.4.3] integers are read whole: safe ones as numbers, beyond 2^53 as text; date fields stay numbers', async () => {
+      const db = GraphdbNeo4j.create('integers').configure(server).attach();
+      await db.connect();
+      const { rows } = await db.execute(
+        "RETURN 42 AS small, 9007199254740993 AS big, -9007199254740993 AS negative, [1, 9007199254740993] AS list, {n: 2, big: 9007199254740993} AS map, date('2026-11-16') AS day",
+      );
+      const row = rows[0] ?? {};
+      assert.equal(row['small'], 42);
+      assert.equal(row['big'], '9007199254740993');
+      assert.equal(row['negative'], '-9007199254740993');
+      testMatch.same(row['list'], [1, '9007199254740993']);
+      testMatch.same(row['map'], { n: 2, big: '9007199254740993' });
+      const day = row['day'] as { year: unknown; month: unknown; day: unknown };
+      assert.equal(neo4j.isDate(day), true);
+      assert.equal(day.year, 2026);
+      assert.equal(day.month, 11);
+      assert.equal(day.day, 16);
+      await db.close();
+    });
   });
 });
 
@@ -202,5 +245,218 @@ describe('[3.3] parameters', () => {
     assert.equal(params['at'], at);
     assert.equal(params['name'], 'x');
     await db.close();
+  });
+});
+
+describe('[3.4] client limit', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** A fake driver whose requests answer, or never when `isLost`. */
+  function fakeDriver(isLost: boolean): {
+    driver: ReturnType<typeof neo4j.driver>;
+    runs: unknown[];
+    closes: number[];
+  } {
+    const runs: unknown[] = [];
+    const closes: number[] = [];
+    const never = (): Promise<never> => new Promise<never>(() => undefined);
+    const answer = <T>(value: T): Promise<T> => (isLost ? never() : Promise.resolve(value));
+    const tx = {
+      run: () => answer({ records: [] }),
+      commit: () => answer(undefined),
+      rollback: () => answer(undefined),
+      isOpen: () => true,
+    };
+    const session = {
+      run: (_query: string, _params: unknown, options: unknown) => {
+        runs.push(options);
+        return answer({ records: [] });
+      },
+      beginTransaction: () => Promise.resolve(tx),
+      // A session closes once its request has answered.
+      close: () => answer(undefined),
+    };
+    const driver = {
+      verifyConnectivity: () => Promise.resolve({}),
+      session: () => session,
+      close: () => {
+        closes.push(1);
+        return Promise.resolve();
+      },
+    };
+    return { driver: driver as unknown as ReturnType<typeof neo4j.driver>, runs, closes };
+  }
+
+  test('[3.4.1] a query without an answer fails after its limit and a grace; the driver is replaced', async () => {
+    const lost = fakeDriver(true);
+    const fresh = fakeDriver(false);
+    vi.spyOn(neo4j, 'driver').mockReturnValueOnce(lost.driver).mockReturnValueOnce(fresh.driver);
+    const db = GraphdbNeo4j.create()
+      .configure({ url: 'neo4j://localhost', queryTimeoutMs: 100 })
+      .attach();
+    await db.connect();
+    const startedAt = Date.now();
+    const error = await testTool.rejectionOf(db.execute('RETURN 1'));
+    const tookMs = Date.now() - startedAt;
+    assert.ok(error instanceof GraphTimeoutError);
+    assert.ok(!(error instanceof GraphUnavailableError));
+    assert.ok(tookMs >= 3000 && tookMs < 5000, String(tookMs));
+    // The server keeps the limit itself; the client only waits a grace longer.
+    testMatch.same(lost.runs, [{ timeout: 100 }]);
+    assert.equal(db.native, fresh.driver);
+    assert.equal(lost.closes.length, 1);
+    testMatch.same(await db.execute('RETURN 1'), { rows: [] });
+    assert.equal(fresh.runs.length, 1);
+    await db.close();
+  });
+
+  test('[3.4.2] a transaction step without an answer fails in time and is not waited for again', async () => {
+    const lost = fakeDriver(true);
+    const fresh = fakeDriver(false);
+    vi.spyOn(neo4j, 'driver').mockReturnValueOnce(lost.driver).mockReturnValueOnce(fresh.driver);
+    const db = GraphdbNeo4j.create()
+      .configure({ url: 'neo4j://localhost', queryTimeoutMs: 100 })
+      .attach();
+    await db.connect();
+    const startedAt = Date.now();
+    await assert.rejects(
+      db.transaction((tx) => tx.execute('CREATE (n)')),
+      GraphTimeoutError,
+    );
+    assert.ok(Date.now() - startedAt < 5000);
+    assert.equal(db.native, fresh.driver);
+    await db.close();
+  });
+});
+
+describe('[3.5] integers of the rows', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** A fake driver whose query answers one record holding `row`; `configs` gets each driver config. */
+  function rowDriver(
+    row: Record<string, unknown>,
+    configs: unknown[],
+  ): (url: string, auth: unknown, config: unknown) => ReturnType<typeof neo4j.driver> {
+    return (_url, _auth, given) => {
+      configs.push(given);
+      const record = { toObject: () => row };
+      const session = {
+        run: () => Promise.resolve({ records: [record] }),
+        close: () => Promise.resolve(),
+      };
+      return {
+        verifyConnectivity: () => Promise.resolve({}),
+        session: () => session,
+        close: () => Promise.resolve(),
+      } as unknown as ReturnType<typeof neo4j.driver>;
+    };
+  }
+
+  const { Node, Relationship, Date: CypherDate, Point } = neo4j.types;
+
+  test('[3.5.1] safe integers come as numbers, larger and smaller ones as text, in lists, maps and graph values', async () => {
+    const configs: unknown[] = [];
+    const big = neo4j.int('9007199254740993');
+    vi.spyOn(neo4j, 'driver').mockImplementation(
+      rowDriver(
+        {
+          small: neo4j.int(42),
+          big,
+          negative: neo4j.int('-9007199254740993'),
+          list: [neo4j.int(1), big],
+          map: { n: neo4j.int(2), big },
+          node: new Node(neo4j.int(7), ['P'], { id: big, age: neo4j.int(30) }, 'e7'),
+          edge: new Relationship(
+            neo4j.int(1),
+            neo4j.int(7),
+            neo4j.int(8),
+            'K',
+            { w: big },
+            'r1',
+            'e7',
+            'e8',
+          ),
+          ratio: 0.5,
+          name: 'x',
+        },
+        configs,
+      ),
+    );
+    const db = GraphdbNeo4j.create().configure({ url: 'neo4j://localhost' }).attach();
+    await db.connect();
+    const row = (await db.execute('RETURN 1')).rows[0] ?? {};
+    assert.equal(row['small'], 42);
+    assert.equal(row['big'], '9007199254740993');
+    assert.equal(row['negative'], '-9007199254740993');
+    testMatch.same(row['list'], [1, '9007199254740993']);
+    testMatch.same(row['map'], { n: 2, big: '9007199254740993' });
+    const node = row['node'] as InstanceType<typeof Node>;
+    assert.equal(neo4j.isNode(node), true);
+    assert.equal(node.identity, 7);
+    testMatch.same(node.properties, { id: '9007199254740993', age: 30 });
+    assert.equal(node.elementId, 'e7');
+    const edge = row['edge'] as InstanceType<typeof Relationship>;
+    assert.equal(neo4j.isRelationship(edge), true);
+    assert.equal(edge.start, 7);
+    assert.equal(edge.end, 8);
+    testMatch.same(edge.properties, { w: '9007199254740993' });
+    assert.equal(row['ratio'], 0.5);
+    assert.equal(row['name'], 'x');
+    // The driver reads integers whole; the rows turn them.
+    assert.equal((configs[0] as Record<string, unknown>)['disableLosslessIntegers'], undefined);
+    await db.close();
+  });
+
+  test('[3.5.2] temporal and spatial values keep their class with number fields, frozen as before', async () => {
+    vi.spyOn(neo4j, 'driver').mockImplementation(
+      rowDriver(
+        {
+          day: new CypherDate(neo4j.int(2026), neo4j.int(11), neo4j.int(16)),
+          at: new Point(neo4j.int(4326), 1.5, 2.5),
+        },
+        [],
+      ),
+    );
+    const db = GraphdbNeo4j.create().configure({ url: 'neo4j://localhost' }).attach();
+    await db.connect();
+    const row = (await db.execute('RETURN 1')).rows[0] ?? {};
+    const day = row['day'] as InstanceType<typeof CypherDate>;
+    assert.equal(neo4j.isDate(day), true);
+    assert.equal(day.year, 2026);
+    assert.equal(day.month, 11);
+    assert.equal(day.day, 16);
+    assert.equal(day.toString(), '2026-11-16');
+    assert.equal(Object.isFrozen(day), true);
+    const at = row['at'] as InstanceType<typeof Point>;
+    assert.equal(neo4j.isPoint(at), true);
+    assert.equal(at.srid, 4326);
+    assert.equal(at.x, 1.5);
+    await db.close();
+  });
+
+  test('[3.5.3] .native({ disableLosslessIntegers: false }) keeps the Integers; true is passed on', async () => {
+    const configs: unknown[] = [];
+    vi.spyOn(neo4j, 'driver').mockImplementation(rowDriver({ big: neo4j.int(5) }, configs));
+    const db = GraphdbNeo4j.create('kept')
+      .configure({ url: 'neo4j://localhost' })
+      .native({ disableLosslessIntegers: false })
+      .attach();
+    await db.connect();
+    const row = (await db.execute('RETURN 1')).rows[0] ?? {};
+    assert.equal(neo4j.isInt(row['big']), true);
+    await db.close();
+    const lossy = GraphdbNeo4j.create('lossy')
+      .configure({ url: 'neo4j://localhost' })
+      .native({ disableLosslessIntegers: true })
+      .attach();
+    await lossy.connect();
+    assert.equal((configs[1] as Record<string, unknown>)['disableLosslessIntegers'], true);
+    await lossy.close();
   });
 });

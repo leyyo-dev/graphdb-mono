@@ -123,17 +123,9 @@ export class GraphdbNeptune extends GraphdbBase<
     if (this._isFailure(e)) {
       return (e.code === undefined ? undefined : CODES[e.code]) ?? STATUSES[e.status];
     }
-    if (e instanceof Error) {
-      // AbortSignal.timeout fails one request with a TimeoutError; fetch fails with a TypeError for
-      // a network failure ('fetch failed'), and so does reading a body whose connection broke
-      // ('terminated').
-      return e.name === 'TimeoutError'
-        ? GraphTimeoutError
-        : e.name === 'AbortError' || e.message === 'fetch failed' || e.message === 'terminated'
-          ? GraphUnavailableError
-          : e.name === 'CredentialsProviderError'
-            ? GraphAuthenticationError
-            : undefined;
+    // A timeout or a broken connection of the http-client provider is mapped in the base.
+    if (e instanceof Error && e.name === 'CredentialsProviderError') {
+      return GraphAuthenticationError;
     }
     return undefined;
   }

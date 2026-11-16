@@ -38,7 +38,7 @@ export interface ArcadeClientOptions {
   readonly language: ArcadeLanguage;
   /** How long a request may take. */
   readonly timeoutMs?: number;
-  /** Turns a failure of a request (an `ArcadeFailure`, an error of `fetch`) into an error class. */
+  /** Turns a failure of a request (an `ArcadeFailure`, an error of the `http-client` provider) into an error class. */
   readonly mapError: (e: unknown, op: string) => BaseError;
 }
 
@@ -98,9 +98,9 @@ export class ArcadeClient {
    * @throws {GraphUnavailableError} and the other error classes of `@leyyo/graphdb`.
    */
   async begin(): Promise<string> {
-    const { response } = await this._exchange(this._url('begin'), '', 'transaction', undefined);
-    const session = response.headers.get('arcadedb-session-id');
-    if (session === null) {
+    const { headers } = await this._exchange(this._url('begin'), '', 'transaction', undefined);
+    const session = headers['arcadedb-session-id'];
+    if (session === undefined) {
       throw this._options.mapError(
         { status: 500, error: 'ArcadeDB began a transaction without a session id' },
         'transaction',

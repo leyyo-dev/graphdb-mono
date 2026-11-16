@@ -32,6 +32,8 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   [dgraph.grpc.status.INVALID_ARGUMENT]: GraphQueryError,
 };
 
+const DECODER = new TextDecoder();
+
 /** The gRPC status UNKNOWN, which Dgraph gives most of its errors. */
 const UNKNOWN: number = dgraph.grpc.status.UNKNOWN;
 
@@ -82,10 +84,14 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     try {
       // The credentials go to the login as they are: dgraph-js reads them from its connection
       // string without decoding, so a user or a password with `@ : / %` would arrive encoded.
+      // Each call of the open has the query ceiling as its deadline, so an open that never gets
+      // an answer ends and its client is closed here, never left behind.
       if (graph.user !== undefined) {
-        await client.anyClient().login(graph.user, graph.password ?? '');
+        await client
+          .anyClient()
+          .login(graph.user, graph.password ?? '', undefined, undefined, this._callOptions());
       }
-      await client.anyClient().checkVersion(new dgraph.Check());
+      await client.anyClient().checkVersion(new dgraph.Check(), undefined, this._callOptions());
     } catch (e) {
       client.close();
       throw e;
@@ -102,13 +108,39 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     const vars = Object.fromEntries(
       Object.entries(params ?? {}).map(([k, v]) => [k.startsWith('$') ? k : `$${k}`, String(v)]),
     );
-    const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
-    const options =
-      queryTimeoutMs === undefined ? undefined : { deadline: Date.now() + queryTimeoutMs };
     const response = await native
       .newTxn({ readOnly: true })
-      .queryWithVars(query, vars, undefined, options);
-    return [response.getJson() as R];
+      .queryWithVars(query, vars, undefined, this._callOptions());
+    return [this._jsonOf(response.getJson_asU8()) as R];
+  }
+
+  /**
+   * The deadline of a call: the query ceiling from now, which gRPC sends to Dgraph too, so the
+   * server stops the work when the client gives up; none when `0` turns it off.
+   */
+  private _callOptions(): { deadline: number } | undefined {
+    const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
+    return queryTimeoutMs === undefined ? undefined : { deadline: Date.now() + queryTimeoutMs };
+  }
+
+  /**
+   * The JSON of an answer. An integer beyond `Number.MAX_SAFE_INTEGER` (an `int` of Dgraph is 64
+   * bits) comes back as the string of its digits, never as a number that lost them; every other
+   * value as `JSON.parse` gives it.
+   */
+  private _jsonOf(bytes: Uint8Array): unknown {
+    const text = DECODER.decode(bytes);
+    if (text === '') {
+      return {};
+    }
+    return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) =>
+      typeof value === 'number' &&
+      !Number.isSafeInteger(value) &&
+      context?.source !== undefined &&
+      /^-?\d+$/.test(context.source)
+        ? context.source
+        : value,
+    );
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {

@@ -185,6 +185,42 @@ describe('[3.4] execute and errors', () => {
     assert.equal(limitOf(2_000), 2_000);
     assert.equal(limitOf(0), undefined);
   });
+
+  test('[3.4.8] a time limit out of its range is refused when the options are read; 0 is off', async () => {
+    for (const [field, value] of [
+      ['queryTimeoutMs', -1],
+      ['queryTimeoutMs', 1.5],
+      ['queryTimeoutMs', Number.NaN],
+      ['queryTimeoutMs', Number.POSITIVE_INFINITY],
+      ['queryTimeoutMs', 2_147_483_648],
+      ['connectTimeoutMs', -5],
+    ] as const) {
+      const db = FakeDatabase.create()
+        .configure({ ...URL, [field]: value })
+        .attach();
+      assert.equal(
+        await testTool.rejectionCodeOf(() => db.connect()),
+        'leyyo.graphdb.invalid-option',
+        `${field} ${String(value)}`,
+      );
+      assert.equal(db.isConnected, false);
+      graphs.$testReset();
+    }
+    const off = FakeDatabase.create()
+      .configure({ ...URL, queryTimeoutMs: 0 })
+      .attach();
+    await off.connect();
+    assert.equal(off.isConnected, true);
+  });
+
+  test('[3.4.9] the client waits for a query its time limit and a grace of 5 %, at least 1 second', () => {
+    const db = FakeDatabase.create().configure(URL).attach() as unknown as {
+      clientTimeoutOf(timeoutMs: number): number;
+    };
+    assert.equal(db.clientTimeoutOf(2_000), 3_000);
+    assert.equal(db.clientTimeoutOf(300_000), 315_000);
+    assert.equal(db.clientTimeoutOf(2_147_483_647), 2_147_483_647);
+  });
 });
 
 describe('[3.5] injection', () => {

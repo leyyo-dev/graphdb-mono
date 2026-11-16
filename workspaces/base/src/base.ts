@@ -13,6 +13,7 @@ import { GraphConstraintError } from './graph-constraint.error.ts';
 import { GraphDatabaseError } from './graph-database.error.ts';
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
 import { graphdbHooks, type GraphdbHook } from './hooks.ts';
+import { graphHttp } from './http.ts';
 import { graphdbMetrics, type GraphOperation } from './metrics.ts';
 import type { GraphAuthenticationError } from './graph-authentication.error.ts';
 import { GraphTimeoutError } from './graph-timeout.error.ts';
@@ -107,6 +108,9 @@ export interface GraphdbBaseLeyyo<O> {
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
+/** The longest time `setTimeout` waits (about 24.8 days); a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
 /**
  * A named connection to a graph database. Drivers extend it; the lifecycle opens it at bootstrap
  * and closes it at shutdown.
@@ -188,11 +192,6 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
-   * The options, resolved once: those given in code, or the values of the config, read after the
-   * config is loaded. Drivers read them when they open.
-   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.graphdb.wrong-config`.
-   */
-  /**
    * The time limit of a query: `queryTimeoutMs` of the options, `GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS`
    * when missing, `undefined` when `0` turns it off.
    */
@@ -203,12 +202,62 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     return timeoutMs > 0 ? timeoutMs : undefined;
   }
 
+  /**
+   * How long the client waits for a query whose server stops it after `timeoutMs`: the time limit
+   * and a grace (5 % of it, at least 1 second) for the server's own timeout to come back first, so
+   * the client gives up only on a server that no longer answers; at most the longest timer of Node.
+   * A driver whose server checks its time limits only now and then gives a longer `minGraceMs`.
+   */
+  protected clientTimeoutOf(timeoutMs: number, minGraceMs = 1000): number {
+    return Math.min(MAX_TIMER_MS, timeoutMs + Math.max(minGraceMs, Math.ceil(timeoutMs * 0.05)));
+  }
+
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they open. The time limits are checked here.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.graphdb.wrong-config`,
+   * `leyyo.graphdb.invalid-option`.
+   */
   protected resolved(): O {
     if (this._graphdbResolved === undefined) {
       const read = sourceSettings.read(this._graphdbSettings, { area: 'graphdb', name: this.name });
-      this._graphdbResolved = 'options' in read ? read.options : this.toOptions(read.config);
+      const options = 'options' in read ? read.options : this.toOptions(read.config);
+      const limits = options as {
+        readonly queryTimeoutMs?: unknown;
+        readonly connectTimeoutMs?: unknown;
+      };
+      this.checkLimitOption('queryTimeoutMs', limits.queryTimeoutMs);
+      this.checkLimitOption('connectTimeoutMs', limits.connectTimeoutMs);
+      this._graphdbResolved = options;
     }
     return this._graphdbResolved;
+  }
+
+  /**
+   * Checks a limit of the options: missing, or a whole number from `0` (no limit) to `max`
+   * (2147483647 by default, the longest timer of Node: a longer one fires at once). A driver checks
+   * its own limits with it when it opens.
+   * @throws {DeveloperError} `leyyo.graphdb.invalid-option`.
+   */
+  protected checkLimitOption(field: string, value: unknown, max: number = MAX_TIMER_MS): void {
+    if (
+      value === undefined ||
+      (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max)
+    ) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.graphdb.invalid-option',
+      'A limit of a graph connection is a whole number from 0 to its maximum',
+      {
+        database: this.name,
+        field,
+        value: typeof value === 'number' ? String(value) : typeof value,
+        max,
+        hint: 'A limit is a whole number of milliseconds; 0 turns it off. A negative, a fraction, NaN or Infinity cannot be honoured, and a time above 2147483647 ms would fire at once in Node.',
+        fix: `Give ${field} a whole number from 0 to ${String(max)} in the options or the config, or leave it out for the default.`,
+      },
+    );
   }
 
   /**
@@ -517,13 +566,17 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * Turns an error of the library into an error class of the package, the original as its cause;
-   * for errors of the native client. An error of the platform comes back as it is.
+   * for errors of the native client. An error of the platform comes back as it is, but for the
+   * failures of the `http-client` provider (`graphHttp.errorClassOf`): a timeout is
+   * `GraphTimeoutError`, a failed or broken connection `GraphUnavailableError`.
    */
   mapError(e: unknown, op = 'execute'): BaseError {
-    if (e instanceof BaseError) {
+    // A failure of the http-client provider (ArcadeDB, Neptune) is mapped like a native error.
+    const transport = graphHttp.errorClassOf(e);
+    if (e instanceof BaseError && transport === undefined) {
       return e;
     }
-    const cls = this.errorClassOf(e) ?? GraphDatabaseError;
+    const cls = transport ?? this.errorClassOf(e) ?? GraphDatabaseError;
     const constraint = this.constraintOf(e);
     return cls.from(e, {
       database: this.name,

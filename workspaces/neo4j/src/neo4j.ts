@@ -1,4 +1,4 @@
-import type { HookSet } from '@leyyo/core';
+import { logger, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -17,7 +17,7 @@ import {
   type GraphdbHook,
 } from '@leyyo/graphdb';
 import neo4j from 'neo4j-driver';
-import type { Config, Driver } from 'neo4j-driver';
+import type { Config, Driver, Session } from 'neo4j-driver';
 import { GraphdbNeo4jConfig, type GraphdbNeo4jOptions } from './config/neo4j.config.ts';
 
 /**
@@ -31,6 +31,15 @@ export class GraphdbNeo4jSetup<D extends GraphdbNeo4j = GraphdbNeo4j> extends Gr
   GraphdbNeo4jOptions,
   Config
 > {}
+
+const log = logger.named('leyyo.graphdb.neo4j');
+
+/**
+ * The least the client waits past the time limit of a query: Neo4j checks the time limits of its
+ * transactions every 2 seconds (`db.transaction.monitor.check.interval`), so its own stop may come
+ * that much later.
+ */
+const SERVER_CHECK_GRACE_MS = 3000;
 
 /** Error codes of the driver itself, for a server it cannot reach or lost. */
 const DRIVER_CODES: Readonly<Record<string, GraphErrorClass>> = {
@@ -80,6 +89,8 @@ const PREFIXES: readonly (readonly [string, GraphErrorClass])[] = [
 export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   protected readonly pingQuery: string = 'RETURN 1';
   private readonly _library: Config;
+  /** `.native({ disableLosslessIntegers: false })` asked for neo4j's own `Integer`s in the rows. */
+  private readonly _keepsIntegers: boolean;
 
   /** The setup of a Neo4j database. */
   static create(name?: string): GraphdbNeo4jSetup {
@@ -100,6 +111,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   ) {
     super(tech, name, settings, library, hooks);
     this._library = library ?? {};
+    this._keepsIntegers = this._library.disableLosslessIntegers === false;
   }
 
   protected async open(): Promise<Driver> {
@@ -128,15 +140,21 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
       defaultAccessMode: neo4j.session.WRITE,
       ...(database === undefined ? {} : { database }),
     });
+    let isLost = false;
     try {
-      const result = await session.run(
-        query,
-        this._paramsOf(params),
-        queryTimeoutMs === undefined ? undefined : { timeout: queryTimeoutMs },
+      const result = await this._bounded(native, 'execute', queryTimeoutMs, () =>
+        session.run(
+          query,
+          this._paramsOf(params),
+          queryTimeoutMs === undefined ? undefined : { timeout: queryTimeoutMs },
+        ),
       );
-      return result.records.map((r) => r.toObject() as R);
+      return result.records.map((r) => this._rowOf(r.toObject()) as R);
+    } catch (e) {
+      isLost = e instanceof GraphTimeoutError;
+      throw e;
     } finally {
-      await session.close();
+      await this._closeSession(session, isLost);
     }
   }
 
@@ -150,34 +168,126 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     });
     let tx;
     try {
-      tx = await session.beginTransaction(
-        queryTimeoutMs === undefined ? undefined : { timeout: queryTimeoutMs },
+      tx = await this._bounded(native, 'transaction', queryTimeoutMs, () =>
+        session.beginTransaction(
+          queryTimeoutMs === undefined ? undefined : { timeout: queryTimeoutMs },
+        ),
       );
     } catch (e) {
-      await session.close();
+      await this._closeSession(session, e instanceof GraphTimeoutError);
       throw e;
     }
     const open = tx;
+    // A step without an answer leaves the session to the system: its connection is lost.
+    let isLost = false;
+    const bounded = async <T>(work: () => Promise<T>): Promise<T> => {
+      try {
+        return await this._bounded(native, 'transaction', queryTimeoutMs, work);
+      } catch (e) {
+        isLost ||= e instanceof GraphTimeoutError;
+        throw e;
+      }
+    };
     return {
       run: async <R>(query: string, params?: GraphParams): Promise<R[]> =>
-        (await open.run(query, this._paramsOf(params))).records.map((r) => r.toObject() as R),
+        (await bounded(() => open.run(query, this._paramsOf(params)))).records.map(
+          (r) => this._rowOf(r.toObject()) as R,
+        ),
       commit: async () => {
         try {
-          await open.commit();
+          await bounded(() => open.commit());
         } finally {
-          await session.close();
+          await this._closeSession(session, isLost);
         }
       },
       rollback: async () => {
         try {
-          if (open.isOpen()) {
-            await open.rollback();
+          if (open.isOpen() && !isLost) {
+            await bounded(() => open.rollback());
           }
         } finally {
-          await session.close();
+          await this._closeSession(session, isLost);
         }
       },
     };
+  }
+
+  /**
+   * Runs one request of the server within the client's limit: the query timeout, which the server
+   * keeps itself (`timeout` of the transaction), and a grace for its answer (`clientTimeoutOf`, at
+   * least 3 seconds). Without an answer by then the server no longer answers on that
+   * connection (a half-open socket the pool would hand out again): the call fails with
+   * `GraphTimeoutError`, the driver of the connection is replaced by a new one, whose pool opens
+   * new sockets, and the old one is closed without waiting; a late answer or failure is dropped.
+   */
+  private async _bounded<T>(
+    native: Driver,
+    op: string,
+    queryTimeoutMs: number | undefined,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const pending = work();
+    if (queryTimeoutMs === undefined) {
+      return pending;
+    }
+    const timeoutMs = this.clientTimeoutOf(queryTimeoutMs, SERVER_CHECK_GRACE_MS);
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        pending.catch(() => undefined);
+        reject(new GraphTimeoutError({ database: this.name, op, timeoutMs }));
+        // A throw in a timer would end the process; giving up is best effort.
+        try {
+          this._giveUp(native, op);
+        } catch (e) {
+          log.warn('A Neo4j driver that stopped answering could not be replaced', e, {
+            database: this.name,
+          });
+        }
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([pending, expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Replaces the driver of the connection when it is `native`, and closes `native` in the background. */
+  private _giveUp(native: Driver, op: string): void {
+    const options = this.resolved();
+    const { url, user, password } = options;
+    const auth = user === undefined ? undefined : neo4j.auth.basic(user, password ?? '');
+    let next: Driver | undefined;
+    try {
+      next = neo4j.driver(url, auth, this._configOf(options, this._library, false));
+    } catch (e) {
+      log.warn('A Neo4j driver to replace one that stopped answering could not be created', e, {
+        database: this.name,
+      });
+    }
+    if (next !== undefined && this.replaceNative(native, next)) {
+      log.warn('A Neo4j request ran out of its time; the driver of the connection is replaced', {
+        database: this.name,
+        op,
+      });
+    } else {
+      // Closed or replaced meanwhile: nothing takes its place.
+      next?.close().catch(() => undefined);
+    }
+    native.close().catch(() => undefined);
+  }
+
+  /**
+   * Closes a session; one whose request got no answer is closed without waiting, since its close
+   * would wait for that answer too.
+   */
+  private async _closeSession(session: Session, isLost: boolean): Promise<void> {
+    if (isLost) {
+      session.close().catch(() => undefined);
+      return;
+    }
+    await session.close();
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {
@@ -225,18 +335,89 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   }
 
   /**
-   * The driver config: `.native(...)` with the options over it. Integers come back
-   * as numbers unless `.native(...)` says otherwise.
+   * A row of the driver as the caller gets it. The driver reads integers whole (as `Integer`), and
+   * the row turns them into JS values by the org's rule (IEEE 754: integers beyond 2^53 come as
+   * text): a safe integer is a number, a larger or smaller one the string of its digits, in lists,
+   * maps and the properties of nodes, relationships and paths too. The fields of temporal and
+   * spatial values stay numbers, as the driver gives them with `disableLosslessIntegers`. With
+   * `.native({ disableLosslessIntegers: false })` the `Integer`s are kept; with
+   * `disableLosslessIntegers: true` or `useBigInt` the driver's own numbers or bigints come as
+   * they are.
    */
-  private _configOf(options: GraphdbServerOptions, own: Config): Config {
+  private _rowOf(row: Record<string, unknown>): unknown {
+    return this._keepsIntegers ? row : this._resultOf(row);
+  }
+
+  /** One value of a row with its `Integer`s turned into numbers, or strings beyond 2^53. */
+  private _resultOf(value: unknown): unknown {
+    if (neo4j.isInt(value)) {
+      return value.inSafeRange() ? value.toNumber() : value.toString();
+    }
+    if (Array.isArray(value)) {
+      return value.map((v) => this._resultOf(v));
+    }
+    if (typeof value !== 'object' || value === null) {
+      return value;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, this._resultOf(v)]));
+    }
+    if (
+      neo4j.isNode(value) ||
+      neo4j.isRelationship(value) ||
+      neo4j.isUnboundRelationship(value) ||
+      neo4j.isPath(value) ||
+      neo4j.isPathSegment(value)
+    ) {
+      return this._cloneOf(value, (v) => this._resultOf(v), false);
+    }
+    if (this._isTemporalOrSpatial(value)) {
+      // As neo4j-driver builds them with `disableLosslessIntegers`: each Integer field a number.
+      return this._cloneOf(value, (v) => (neo4j.isInt(v) ? v.toNumberOrInfinity() : v), true);
+    }
+    return value;
+  }
+
+  private _isTemporalOrSpatial(value: object): boolean {
+    return (
+      neo4j.isDate(value) ||
+      neo4j.isDateTime(value) ||
+      neo4j.isLocalDateTime(value) ||
+      neo4j.isLocalTime(value) ||
+      neo4j.isTime(value) ||
+      neo4j.isDuration(value) ||
+      neo4j.isPoint(value)
+    );
+  }
+
+  /** A copy of a value of the driver, of its class, with each own field turned by `turn`. */
+  private _cloneOf(value: object, turn: (v: unknown) => unknown, isFrozen: boolean): object {
+    const clone = Object.create(Object.getPrototypeOf(value) as object | null) as Record<
+      string,
+      unknown
+    >;
+    for (const [k, v] of Object.entries(value)) {
+      clone[k] = turn(v);
+    }
+    return isFrozen ? Object.freeze(clone) : clone;
+  }
+
+  /**
+   * The driver config: `.native(...)` with the options over it. The driver reads integers whole
+   * (`_rowOf` turns them); `.native({ disableLosslessIntegers, useBigInt })` still wins.
+   */
+  private _configOf(options: GraphdbServerOptions, own: Config, isFirst = true): Config {
     const leyyo: Config = {
       ...(options.pool?.max === undefined ? {} : { maxConnectionPoolSize: options.pool.max }),
       ...(options.connectTimeoutMs === undefined
         ? {}
         : { connectionTimeout: options.connectTimeoutMs }),
     };
-    this.warnOverridden(own, leyyo);
+    if (isFirst) {
+      this.warnOverridden(own, leyyo);
+    }
     // Config is a class in neo4j-driver's types; its fields are plain values.
-    return Object.assign({ disableLosslessIntegers: true }, own, leyyo);
+    return Object.assign({}, own, leyyo);
   }
 }

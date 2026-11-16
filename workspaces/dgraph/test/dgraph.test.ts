@@ -200,3 +200,66 @@ describe('[3.3] credentials', () => {
     await db.close();
   });
 });
+
+describe('[3.4] answers and deadlines', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  /** Answers every query of the stub with `json`; gives the call options it got. */
+  function answering(json: string): { options: unknown[] } {
+    const stub = dgraph.DgraphClientStub.prototype;
+    const options: unknown[] = [];
+    vi.spyOn(stub, 'checkVersion').mockImplementation((_check, _metadata, given) => {
+      options.push(given);
+      return Promise.resolve(new dgraph.Version());
+    });
+    vi.spyOn(stub, 'query').mockImplementation((_request, _metadata, given) => {
+      options.push(given);
+      const response = new dgraph.Response();
+      response.setJson(new TextEncoder().encode(json));
+      return Promise.resolve(response);
+    });
+    return { options };
+  }
+
+  test('[3.4.1] an integer beyond 2^53 comes back as its digits, never rounded; others stay numbers', async () => {
+    answering('{"q":[{"big":9007199254740993,"small":42,"ratio":0.5,"neg":-9007199254740995}]}');
+    const db = GraphdbDgraph.create().configure({ url: 'dgraph://127.0.0.1:1' }).attach();
+    await db.connect();
+    const { rows } = await db.execute<{ q: Record<string, unknown>[] }>(
+      '{ q(func: has(x)) { x } }',
+    );
+    testMatch.same(rows[0]?.q, [
+      { big: '9007199254740993', small: 42, ratio: 0.5, neg: '-9007199254740995' },
+    ]);
+    await db.close();
+  });
+
+  test('[3.4.2] the open and every query carry the query ceiling as their gRPC deadline', async () => {
+    const { options } = answering('{"q":[]}');
+    const db = GraphdbDgraph.create()
+      .configure({ url: 'dgraph://127.0.0.1:1', queryTimeoutMs: 2000 })
+      .attach();
+    const startedAt = Date.now();
+    await db.connect();
+    await db.execute('{ q(func: has(x)) { x } }');
+    assert.equal(options.length, 2);
+    for (const given of options) {
+      const deadline = (given as { deadline?: number } | undefined)?.deadline ?? 0;
+      assert.ok(deadline >= startedAt + 2000 && deadline <= Date.now() + 2000, String(deadline));
+    }
+    await db.close();
+  });
+
+  test('[3.4.3] an answer that is no JSON fails as GraphDatabaseError, never as an empty row', async () => {
+    answering('<html>');
+    const db = GraphdbDgraph.create().configure({ url: 'dgraph://127.0.0.1:1' }).attach();
+    await db.connect();
+    const error = await testTool.rejectionOf(db.execute('{ q(func: has(x)) { x } }'));
+    assert.ok(error instanceof GraphDatabaseError);
+    assert.ok(!(error instanceof GraphUnavailableError));
+    await db.close();
+  });
+});

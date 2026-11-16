@@ -59,16 +59,14 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   504: GraphTimeoutError,
 };
 
-/** The timeout option of a query, when the options give one. */
-const timeoutOption = (ms: number | undefined): { timeout?: number } =>
-  ms === undefined ? {} : { timeout: ms };
-
 /**
  * An ArangoDB database through arangojs:
  * `GraphdbArango.create().configure(GRAPHDB_ARANGO_CONFIG).attach()` reads `GRAPHDB_ARANGO_*`,
  * `.configure({ url, database: 'social', user, password })` takes the options.
  * Queries are AQL with `@name` parameters (`@@name` for a collection); the rows are the items of
  * the cursor. arangojs opens no connection of its own, so `connectTimeoutMs` is not used.
+ * Integers beyond 2^53 lose digits: arangojs parses answers with `Response.json()` and has no
+ * parse hook; store them as strings or return `TO_STRING(...)` from the query.
  */
 export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
   protected readonly pingQuery: string = 'RETURN 1';
@@ -110,12 +108,23 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
   }
 
   protected async run<R>(native: Database, query: string, params?: GraphParams): Promise<R[]> {
-    const cursor = await native.query<R>(
-      query,
-      { ...params },
-      timeoutOption(this.queryTimeoutOf(this.resolved())),
-    );
+    const cursor = await native.query<R>(query, { ...params }, this._queryOptions());
     return cursor.all();
+  }
+
+  /**
+   * The limits of a query: ArangoDB kills it after `queryTimeoutMs` itself (`maxRuntime`, in whole
+   * seconds; error 1500), and arangojs waits that long and a grace for the answer (`timeout`), so
+   * a query is never left running on the server after the client gave up on it.
+   */
+  private _queryOptions(): { timeout?: number; maxRuntime?: number } {
+    const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
+    return queryTimeoutMs === undefined
+      ? {}
+      : {
+          maxRuntime: Math.ceil(queryTimeoutMs / 1000),
+          timeout: this.clientTimeoutOf(Math.ceil(queryTimeoutMs / 1000) * 1000),
+        };
   }
 
   /**
@@ -130,10 +139,10 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
       { write: [...(options.write ?? [])], read: [...(options.read ?? [])] },
       { allowImplicit: true },
     );
-    const timeout = timeoutOption(this.queryTimeoutOf(this.resolved()));
+    const queryOptions = this._queryOptions();
     return {
       run: <R>(query: string, params?: GraphParams): Promise<R[]> =>
-        trx.step(async () => (await native.query<R>(query, { ...params }, timeout)).all()),
+        trx.step(async () => (await native.query<R>(query, { ...params }, queryOptions)).all()),
       commit: async () => {
         await trx.commit();
       },
@@ -173,6 +182,13 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
       ...(graph.pool?.max === undefined ? {} : { poolSize: graph.pool.max }),
     };
     this.warnOverridden(own, leyyo);
-    return { ...own, ...leyyo };
+    // Every other request (the version of the open, begin, commit, abort, the next batch of a
+    // cursor) waits at most the query ceiling and its grace, unless `.native(...)` says otherwise.
+    const queryTimeoutMs = this.queryTimeoutOf(graph);
+    const ceiling =
+      own.timeout !== undefined || queryTimeoutMs === undefined
+        ? {}
+        : { timeout: this.clientTimeoutOf(queryTimeoutMs) };
+    return { ...ceiling, ...own, ...leyyo };
   }
 }

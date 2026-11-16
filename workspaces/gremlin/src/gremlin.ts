@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DeveloperError, logger, type HookSet } from '@leyyo/core';
+import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -91,19 +91,11 @@ const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
   ],
 ];
 
-/** Error codes of Node.js sockets. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EHOSTUNREACH',
-  'ETIMEDOUT',
-  'EPIPE',
-  'EAI_AGAIN', // a temporary failure of the DNS lookup
-]);
-
 /** What the request timeout leaves over `queryTimeoutMs`, for the answer to travel back. */
 const QUERY_TIMEOUT_GRACE_MS = 5000;
+
+/** The longest time `setTimeout` waits; a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 const log = logger.named('leyyo.graphdb.gremlin');
 
@@ -143,6 +135,7 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
 
   protected async open(): Promise<GremlinClient> {
     const options = this.resolved();
+    this.checkLimitOption('requestTimeoutMs', options.requestTimeoutMs);
     const client = new gremlin.driver.Client(options.url, this._optionsOf(options, this._library));
     try {
       await this._timed('connect', () => client.open());
@@ -164,15 +157,31 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
   }
 
   protected async run<R>(native: GremlinClient, query: string, params?: GraphParams): Promise<R[]> {
-    const { queryTimeoutMs } = this.resolved();
+    const evaluationTimeout = this._evaluationTimeoutMs();
     const options =
-      queryTimeoutMs === undefined
+      evaluationTimeout === undefined
         ? undefined
-        : ({ evaluationTimeout: queryTimeoutMs } as gremlin.driver.RequestOptions);
+        : ({ evaluationTimeout } as gremlin.driver.RequestOptions);
     const result = (await this._submit(native, 'execute', () =>
       native.submit(query, { ...params }, options),
     )) as gremlin.driver.ResultSet;
     return result.toArray() as R[];
+  }
+
+  /**
+   * The evaluation timeout the server keeps: `queryTimeoutMs`, else the request timeout less a
+   * grace (a tenth of it, at most 5 seconds), so a script the client gives up on is never left
+   * running on the server (whose own default may be longer or off); none when neither limits.
+   */
+  private _evaluationTimeoutMs(): number | undefined {
+    const { queryTimeoutMs } = this.resolved();
+    if (queryTimeoutMs !== undefined) {
+      return queryTimeoutMs;
+    }
+    const ceiling = this._requestTimeoutMs();
+    return ceiling > 0
+      ? ceiling - Math.min(QUERY_TIMEOUT_GRACE_MS, Math.floor(ceiling / 10))
+      : undefined;
   }
 
   /**
@@ -188,7 +197,7 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     }
     return queryTimeoutMs === undefined
       ? ceiling
-      : Math.max(ceiling, queryTimeoutMs + QUERY_TIMEOUT_GRACE_MS);
+      : Math.min(MAX_TIMER_MS, Math.max(ceiling, queryTimeoutMs + QUERY_TIMEOUT_GRACE_MS));
   }
 
   /**
@@ -326,7 +335,7 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
         : undefined;
     }
     const code = 'code' in e && typeof e.code === 'string' ? e.code : undefined;
-    if (code !== undefined && NETWORK_CODES.has(code)) {
+    if (code !== undefined && networkErrors.codes.has(code)) {
       return GraphUnavailableError;
     }
     return this._byMessage(e);

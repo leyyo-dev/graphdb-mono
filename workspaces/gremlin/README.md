@@ -77,7 +77,10 @@ server, so on a socket left half-open (a server lost without a reset) every requ
 forever. A request that runs out of its time fails with `GraphTimeoutError` (504; the connection
 stays up) and the client is replaced by a new one, which opens its own socket on its next request;
 a session's client is dropped, which ends its transaction. The bound is never shorter than
-`queryTimeoutMs` and 5 seconds more, so the server's own timeout comes first.
+`queryTimeoutMs` and 5 seconds more, so the server's own timeout comes first. Without
+`queryTimeoutMs` the script is sent with an `evaluationTimeout` of the request timeout less a grace
+(a tenth of it, at most 5 seconds; 55000 by default), so the server never keeps running a script
+the client gave up on.
 
 <!-- lists:start -->
 

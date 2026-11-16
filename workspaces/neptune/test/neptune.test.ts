@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
-import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, provider } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -18,6 +18,17 @@ import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
 import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';
 import type { TestHttpServer } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';
+import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
+import { FetchProvider } from '@leyyo/http-fetch';
+
+// The drivers send through the http-client provider the application attaches.
+beforeAll(() => {
+  FetchProvider.create().attach();
+});
+
+afterAll(() => {
+  provider.$testClear('http-client');
+});
 
 // Runs against a real cluster when GRAPHDB_NEPTUNE_URL is set (https://host:port); with
 // GRAPHDB_NEPTUNE_REGION the requests are signed with the credentials of the AWS default chain.
@@ -181,6 +192,45 @@ describe('[3.1] against a fake server', () => {
       assert.ok(error instanceof GraphQuotaError, `${String(code)} ${String(status)}`);
       assert.ok(!(error instanceof GraphUnavailableError));
     }
+  });
+  test('[3.1.9] without an http-client provider, connect fails with a DeveloperError and its fix', async () => {
+    provider.$testClear('http-client');
+    try {
+      const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
+      const error = await testTool.rejectionOf(db.connect());
+      assert.ok(error instanceof DeveloperError);
+      testMatch.like(error.params, { provider: 'HttpClientProvider' });
+      assert.match(String(error.params['fix']), /FetchProvider\.create\(\)\.attach\(\)/);
+      assert.equal(fake.requests.length, 0);
+    } finally {
+      FetchProvider.create().attach();
+    }
+  });
+
+  test('[3.1.10] a timeout of the http-client provider is GraphTimeoutError, a network failure unavailable', () => {
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
+    const late = db.mapError(
+      new HttpClientTimeoutError({ method: 'POST', url: fake.url }),
+      'execute',
+    );
+    assert.ok(late instanceof GraphTimeoutError);
+    testMatch.like(late.params, { op: 'execute' });
+    const lost = db.mapError(new HttpClientNetworkError({ method: 'POST', url: fake.url }), 'ping');
+    assert.ok(lost instanceof GraphUnavailableError);
+    testMatch.like(lost.params, { op: 'ping' });
+  });
+
+  test('[3.1.11] an ok answer that is no JSON object fails as GraphDatabaseError, never as no rows', async () => {
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
+    await db.connect();
+    for (const body of ['<html>proxy</html>', '[1, 2]']) {
+      reply = { status: 200, body };
+      const error = await testTool.rejectionOf(db.execute('RETURN 1'));
+      assert.ok(error instanceof GraphDatabaseError, body);
+      assert.ok(!(error instanceof GraphUnavailableError), body);
+      testMatch.like(error.params, { op: 'execute' });
+    }
+    await db.close();
   });
 });
 

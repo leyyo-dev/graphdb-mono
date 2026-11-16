@@ -65,6 +65,48 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
       testMatch.same(rows, [{ i: 1 }, { i: 2 }]);
       await db.close();
     });
+
+    test('[2.4.2] the server stops a query after queryTimeoutMs; the client hears GraphTimeoutError before its own limit', async () => {
+      const db = GraphdbMemgraph.create('slow')
+        .configure({ ...server, queryTimeoutMs: 1500 })
+        .attach();
+      await db.connect();
+      const driver = db.native;
+      const startedAt = Date.now();
+      const error = await testTool.rejectionOf(
+        // Streams 10^10 rows over two small lists: long, but light on memory.
+        db.execute(
+          'UNWIND range(1, 100000) AS a UNWIND range(1, 100000) AS b WITH a, b WHERE a + b < 0 RETURN count(*) AS n',
+        ),
+      );
+      const tookMs = Date.now() - startedAt;
+      assert.ok(error instanceof GraphTimeoutError, String(error));
+      // The client waits 4.5 s (1.5 s and a grace of 3 s); the server's own stop comes first, so
+      // the driver is kept.
+      assert.ok(tookMs < 4500, String(tookMs));
+      assert.equal(db.native, driver);
+      testMatch.same(await db.execute('RETURN 1 AS n'), { rows: [{ n: 1 }] });
+      await db.close();
+    }, 15_000);
+
+    test('[2.4.3] integers are read whole: safe ones as numbers, beyond 2^53 as text; date fields stay numbers', async () => {
+      const db = GraphdbMemgraph.create('integers').configure(server).attach();
+      await db.connect();
+      const { rows } = await db.execute(
+        "RETURN 42 AS small, 9007199254740993 AS big, -9007199254740993 AS negative, [1, 9007199254740993] AS list, {n: 2, big: 9007199254740993} AS map, date('2026-11-16') AS day",
+      );
+      const row = rows[0] ?? {};
+      assert.equal(row['small'], 42);
+      assert.equal(row['big'], '9007199254740993');
+      assert.equal(row['negative'], '-9007199254740993');
+      testMatch.same(row['list'], [1, '9007199254740993']);
+      testMatch.same(row['map'], { n: 2, big: '9007199254740993' });
+      const day = row['day'] as { year: unknown; month: unknown; day: unknown };
+      assert.equal(day.year, 2026);
+      assert.equal(day.month, 11);
+      assert.equal(day.day, 16);
+      await db.close();
+    });
   });
 });
 

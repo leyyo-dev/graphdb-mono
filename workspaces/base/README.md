@@ -162,12 +162,28 @@ optional `.native(...)` with the library's own options, and `.attach()`. The nam
 one; another name reads `GRAPHDB_{DRIVER}_{NAME}_*`. The server's options are the same for every
 driver (`GraphdbServerOptions`: `url`, `database`, `user`, `password`, `pool`, `connectTimeoutMs`,
 `queryTimeoutMs`; 5 minutes by default, `0` turns it off, and it bounds opening the connection
-too), and a driver's config extends `GraphdbServerConfig` (`GRAPHDB_{DRIVER}_URL`, ...).
+too), and a driver's config extends `GraphdbServerConfig` (`GRAPHDB_{DRIVER}_URL`, ...). A time
+limit is a whole number of milliseconds from `0` to 2147483647; another value (a negative, a
+fraction, `NaN`) is refused with the DeveloperError `leyyo.graphdb.invalid-option` when the options
+are read. Where the server keeps the query limit itself (Neo4j, Memgraph, ArangoDB `maxRuntime`,
+Gremlin `evaluationTimeout`, Dgraph's gRPC deadline), the client waits that long and a grace
+(`clientTimeoutOf`: 5 %, at least 1 second) so the server's own stop comes first and no query is
+left running after the client gave up. An ok answer of `graphHttp` that is no JSON object (a page
+of a proxy) fails like a failed answer (`GraphDatabaseError`), never as no rows.
 
 What drivers share lives in the base: `warnOverridden(native, leyyo)` and `warnPoolUnused(options)`
 of `GraphdbBase` log the settings a driver takes over from `.native(...)` or does not use, and
 `graphHttp.post(...)` sends the JSON requests of a driver whose client speaks HTTP itself
-(ArcadeDB, Neptune): timeout, body read and errors mapped in one place.
+(ArcadeDB, Neptune) through the provider of the `http-client` area of `@leyyo/http`: timeout, body
+read and errors mapped in one place. A timeout of the provider (`HttpClientTimeoutError`) is
+`GraphTimeoutError`, a failed or broken connection `GraphUnavailableError`.
+
+**Breaking (2026-11-16):** `graphHttp` no longer calls `fetch`; the application attaches a provider
+of the `http-client` area (`FetchProvider.create().attach()` of `@leyyo/http-fetch`, or another
+one), and `@leyyo/http` is an optional peer dependency, needed by the drivers that speak HTTP.
+Without a provider a request fails with the `DeveloperError` `leyyo.graphdb.http.missing-provider`.
+`GraphHttpAnswer` holds `status` and `headers` (lowercase names) instead of the `Response` of
+`fetch`.
 
 `@leyyo/graphdb/testing` has `GraphdbMemory` (for tests of code that uses a graph database),
 and `graphSuite`, the tests every driver passes (the memory graph passes them too). A driver's
@@ -226,18 +242,19 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                              | Message                                                |
-| --------------------------------- | ------------------------------------------------------ |
-| `leyyo.graphdb.attached`          | This graph setup is already attached; create a new one |
-| `leyyo.graphdb.duplicate-name`    | A graph connection of this name is already attached    |
-| `leyyo.graphdb.invalid-name`      | A graph connection name is kebab-case                  |
-| `leyyo.graphdb.missing-options`   | A graph setup needs .configure(...) before .attach()   |
-| `leyyo.graphdb.not-found`         | No graph connection of this name                       |
-| `leyyo.graphdb.not-open`          | The native client exists once the connection is open   |
-| `leyyo.graphdb.no-transactions`   | This database runs no transactions                     |
-| `leyyo.graphdb.transaction-ended` | A query ran after its transaction ended                |
-| `leyyo.graphdb.repeated-option`   | .${method}() can be called once on a graph setup       |
-| `leyyo.graphdb.wrong-class`       | The graph connection of this name is of another class  |
+| Code                                  | Message                                                                             |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `leyyo.graphdb.attached`              | This graph setup is already attached; create a new one                              |
+| `leyyo.graphdb.duplicate-name`        | A graph connection of this name is already attached                                 |
+| `leyyo.graphdb.http.missing-provider` | The graph database speaks HTTP, but no provider of the http-client area is attached |
+| `leyyo.graphdb.invalid-name`          | A graph connection name is kebab-case                                               |
+| `leyyo.graphdb.missing-options`       | A graph setup needs .configure(...) before .attach()                                |
+| `leyyo.graphdb.not-found`             | No graph connection of this name                                                    |
+| `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                |
+| `leyyo.graphdb.no-transactions`       | This database runs no transactions                                                  |
+| `leyyo.graphdb.transaction-ended`     | A query ran after its transaction ended                                             |
+| `leyyo.graphdb.repeated-option`       | .${method}() can be called once on a graph setup                                    |
+| `leyyo.graphdb.wrong-class`           | The graph connection of this name is of another class                               |
 
 ## Literals
 

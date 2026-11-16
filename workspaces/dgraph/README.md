@@ -63,7 +63,9 @@ upserts and schema changes go through `native`, dgraph-js's `DgraphClient`
 (`kg.native.newTxn().doRequest(...)`, `kg.native.alter(...)`); `kg.mapError(e)` turns their
 errors into the error classes of `@leyyo/graphdb`, a `@unique` violation into
 `GraphConstraintError`. The connections are gRPC's own, so `pool` and `connectTimeoutMs` are not
-used.
+used. Every call of `execute` and of the open (the login, the version check) carries `queryTimeoutMs`
+as its gRPC deadline, which Dgraph keeps too. An integer of the answer beyond 2^53 comes back as
+the string of its digits, never rounded.
 
 <!-- lists:start -->
 

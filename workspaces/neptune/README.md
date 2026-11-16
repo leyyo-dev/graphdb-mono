@@ -40,8 +40,24 @@
 # @leyyo/graphdb-neptune
 
 The AWS Neptune driver of `@leyyo/graphdb`: openCypher over Neptune's HTTPS endpoint, signed
-with SigV4 when IAM authentication is on. Gremlin on Neptune goes through
-`@leyyo/graphdb-gremlin`.
+with SigV4 when IAM authentication is on, sent through the `http-client` provider of
+`@leyyo/http`. Gremlin on Neptune goes through `@leyyo/graphdb-gremlin`.
+
+**Breaking (2026-11-16):** requests go through the provider of the `http-client` area of
+`@leyyo/http`, never through `fetch` itself (the leyyo `htp.2.2` rule). The application installs
+`@leyyo/http` (a peer dependency now) and one provider package, and attaches the provider once at
+startup, before the graph connections open (the SigV4 headers are signed as before):
+
+```ts
+import { FetchProvider } from '@leyyo/http-fetch'; // or -axios, -undici, -got, -ky, -superagent
+
+FetchProvider.create().attach();
+```
+
+Without one, `connect` fails with the `DeveloperError` `leyyo.graphdb.http.missing-provider`. The
+query timeout (`queryTimeoutMs`) still bounds every request, its body included; without it the
+provider's `timeoutMs` (`.client({ timeoutMs })`, `HTTP_CLIENT_TIMEOUT_MS`) applies. Only a
+`maxResponseBytes` the provider was given limits an answer.
 
 ```ts
 import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';

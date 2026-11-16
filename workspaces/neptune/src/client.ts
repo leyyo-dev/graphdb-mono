@@ -44,7 +44,7 @@ export interface NeptuneClientOptions {
   readonly credentials?: NeptuneCredentialProvider;
   /** How long a request may take. */
   readonly timeoutMs?: number;
-  /** Turns a failure of a request (a `NeptuneFailure`, an error of `fetch`) into an error class. */
+  /** Turns a failure of a request (a `NeptuneFailure`, an error of the `http-client` provider) into an error class. */
   readonly mapError: (e: unknown, op: string) => BaseError;
 }
 

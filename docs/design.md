@@ -41,16 +41,16 @@ a setup left without `.attach()` attached at the start, nothing attached on impo
 
 ## 3. Packages
 
-| Folder                | Package                   | Database                                                      | Language       | Library                         |
-| --------------------- | ------------------------- | ------------------------------------------------------------- | -------------- | ------------------------------- |
-| `workspaces/base`     | `@leyyo/graphdb`          |                                                               |                | none                            |
-| `workspaces/neo4j`    | `@leyyo/graphdb-neo4j`    | Neo4j (Bolt)                                                  | Cypher         | `neo4j-driver`                  |
-| `workspaces/memgraph` | `@leyyo/graphdb-memgraph` | Memgraph (Bolt)                                               | Cypher         | none; on `@leyyo/graphdb-neo4j` |
-| `workspaces/dgraph`   | `@leyyo/graphdb-dgraph`   | Dgraph (gRPC)                                                 | DQL            | `dgraph-js`                     |
-| `workspaces/arango`   | `@leyyo/graphdb-arango`   | ArangoDB (HTTP)                                               | AQL            | `arangojs`                      |
-| `workspaces/arcade`   | `@leyyo/graphdb-arcade`   | ArcadeDB (HTTP API)                                           | SQL, Cypher, … | none; `fetch`                   |
-| `workspaces/neptune`  | `@leyyo/graphdb-neptune`  | AWS Neptune (HTTPS, IAM)                                      | openCypher     | `fetch`, `@smithy/signature-v4` |
-| `workspaces/gremlin`  | `@leyyo/graphdb-gremlin`  | any Gremlin Server: JanusGraph, TinkerPop, Cosmos DB, Neptune | Gremlin        | `gremlin`                       |
+| Folder                | Package                   | Database                                                      | Language       | Library                                      |
+| --------------------- | ------------------------- | ------------------------------------------------------------- | -------------- | -------------------------------------------- |
+| `workspaces/base`     | `@leyyo/graphdb`          |                                                               |                | none                                         |
+| `workspaces/neo4j`    | `@leyyo/graphdb-neo4j`    | Neo4j (Bolt)                                                  | Cypher         | `neo4j-driver`                               |
+| `workspaces/memgraph` | `@leyyo/graphdb-memgraph` | Memgraph (Bolt)                                               | Cypher         | none; on `@leyyo/graphdb-neo4j`              |
+| `workspaces/dgraph`   | `@leyyo/graphdb-dgraph`   | Dgraph (gRPC)                                                 | DQL            | `dgraph-js`                                  |
+| `workspaces/arango`   | `@leyyo/graphdb-arango`   | ArangoDB (HTTP)                                               | AQL            | `arangojs`                                   |
+| `workspaces/arcade`   | `@leyyo/graphdb-arcade`   | ArcadeDB (HTTP API)                                           | SQL, Cypher, … | none; `@leyyo/http` (peer)                   |
+| `workspaces/neptune`  | `@leyyo/graphdb-neptune`  | AWS Neptune (HTTPS, IAM)                                      | openCypher     | `@leyyo/http` (peer), `@smithy/signature-v4` |
+| `workspaces/gremlin`  | `@leyyo/graphdb-gremlin`  | any Gremlin Server: JanusGraph, TinkerPop, Cosmos DB, Neptune | Gremlin        | `gremlin`                                    |
 
 - The folder `neptune` instead of `aws` (as first written in `workspaces.md`): AWS has other
   databases too, and the package name says the database, like every other driver.
@@ -241,11 +241,15 @@ Taken on 2026-11-07:
 3. **Neptune.** openCypher over HTTPS now; Gremlin through `@leyyo/graphdb-gremlin`, a package of
    its own for every Gremlin Server.
 4. **Phases.** Every driver at once, Gremlin included.
-5. **Neo4j integers.** `disableLosslessIntegers` on by default, so rows hold plain numbers;
-   `.native({ disableLosslessIntegers: false })` keeps neo4j's `Integer`. Parameters go the other
+5. **Neo4j integers.** Read whole (2026-11-16, the IEEE 754 row of the org's standards): a row
+   holds a safe integer as a number and a larger one as the string of its digits, like dgraph;
+   temporal and spatial values keep number fields, as `disableLosslessIntegers` built them before.
+   `.native({ disableLosslessIntegers: false })` keeps neo4j's `Integer`, `true` the driver's
+   lossy numbers. Parameters go the other
    way (2026-11-14): a safe integer is sent as an `Integer` (Bolt sends a JS number as a `Float`,
    which `LIMIT $n` refuses), other numbers as `Float`.
-6. **ArcadeDB transport.** The HTTP API through Node's `fetch`; the language per connection
+6. **ArcadeDB transport.** The HTTP API through the `http-client` provider of `@leyyo/http` (see
+   decision 14); the language per connection
    (`language` of the options, `sql` by default) and per call in `native` (`ArcadeClient`).
 7. **Dgraph writes.** `execute` is a read-only DQL query; mutations, upserts and schema changes
    through `native`.
@@ -278,3 +282,18 @@ options?)` attaches a `GraphdbHook` (`= SourceHook`) or a transport; the base te
     package; never a 504 and never a 503. Before, it was `GraphTimeoutError` (504). A timeout stays
     `GraphTimeoutError`; neither marks a connection down. A failed DNS lookup (`EAI_AGAIN`) is a
     network failure like a refused connection (`GraphUnavailableError`).
+14. **HTTP through `@leyyo/http`** (the user, 2026-11-16; breaking). `graphHttp` sends the
+    requests of ArcadeDB and Neptune through the provider of the `http-client` area that the
+    application attached (`htp.2.2`: no `fetch`), not through `HttpClient` itself: `HttpClient`
+    reserves `Authorization` (`htp.5.2`), so it cannot carry the SigV4 signature of Neptune, and it
+    turns an error status into an `HttpError`, while the drivers map the vendor's own answer
+    (Neptune's `code`, ArcadeDB's `exception`) to the error classes of `@leyyo/graphdb`. The
+    provider takes the signed headers as they are. `graphHttp` keeps the deadline over the headers
+    and the body (the query timeout, else the provider's, else none) and reads answers without a
+    size limit unless the provider has one. A timeout of the provider is `GraphTimeoutError`, a
+    failed, broken or canceled connection `GraphUnavailableError` (`graphHttp.errorClassOf`, used
+    by `GraphdbBase.mapError`). Without a provider `leyyo.graphdb.http.missing-provider` (a
+    `DeveloperError` with the fix) is thrown. `@leyyo/http` is an optional peer of the base (loaded
+    on the first request only) and a peer of the ArcadeDB and Neptune drivers. A request signer
+    (or another `Authorization` scheme) and a raw answer of an error status in `HttpClient` would
+    let `graphHttp` move onto it; they are gaps of `@leyyo/http` (`htp.3.5`).

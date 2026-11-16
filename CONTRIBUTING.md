@@ -14,8 +14,10 @@ developer tools (version, commit, publish, banner) come from the global leyyo CL
 - `@leyyo/graphdb` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
 - The library of a driver is installed by that driver only and re-exported from it
   (`neo4j-driver`, `arangojs`, `dgraph-js`, `gremlin`). Memgraph builds on `@leyyo/graphdb-neo4j`
-  as a peer dependency, so `neo4j-driver` has one copy. ArcadeDB uses Node's `fetch`; Neptune uses
-  `fetch` and the SigV4 signer of the AWS SDK.
+  as a peer dependency, so `neo4j-driver` has one copy. ArcadeDB and Neptune send through the
+  `http-client` provider of `@leyyo/http` (`graphHttp`, never `fetch`); Neptune signs with the
+  SigV4 signer of the AWS SDK. Their tests attach `FetchProvider` of `@leyyo/http-fetch` (a dev
+  dependency).
 - No package reads environment variables; the application passes the options.
 - There is no `graphdb-contracts` and no `graphdb-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/graphdb-mono`

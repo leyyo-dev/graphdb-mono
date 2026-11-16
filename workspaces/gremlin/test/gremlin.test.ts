@@ -403,4 +403,35 @@ describe('[3.3] request timeout', () => {
       );
     }
   });
+
+  test('[3.3.6] the server stops a script before the client gives up: queryTimeoutMs, else the request timeout less a grace', async () => {
+    const proto = gremlin.driver.Client.prototype;
+    vi.spyOn(proto, 'open').mockResolvedValue(undefined);
+    vi.spyOn(proto, 'close').mockResolvedValue(undefined);
+    const submits = vi
+      .spyOn(proto, 'submit')
+      .mockImplementation(() => Promise.resolve(new gremlin.driver.ResultSet([1])) as never);
+    const evaluationOf = async (options: Record<string, number>): Promise<unknown> => {
+      const db = GraphdbGremlin.create()
+        .configure({ url: 'ws://127.0.0.1:1/gremlin', ...options })
+        .attach();
+      await db.connect();
+      submits.mockClear();
+      await db.execute('g.V()');
+      graphs.$testReset();
+      return (submits.mock.calls[0]?.[2] as { evaluationTimeout?: number } | undefined)
+        ?.evaluationTimeout;
+    };
+    assert.equal(await evaluationOf({}), 55_000);
+    assert.equal(await evaluationOf({ requestTimeoutMs: 3000 }), 2700);
+    assert.equal(await evaluationOf({ queryTimeoutMs: 1000 }), 1000);
+    assert.equal(await evaluationOf({ requestTimeoutMs: 0 }), undefined);
+  });
+
+  test('[3.3.7] a request timeout out of its range is refused at the open', async () => {
+    const db = GraphdbGremlin.create()
+      .configure({ url: 'ws://127.0.0.1:1/gremlin', requestTimeoutMs: -1 })
+      .attach();
+    assert.equal(await testTool.rejectionCodeOf(db.connect()), 'leyyo.graphdb.invalid-option');
+  });
 });

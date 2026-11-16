@@ -148,16 +148,7 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
       const exception = e.exception?.split('.').pop();
       return (exception === undefined ? undefined : EXCEPTIONS[exception]) ?? STATUSES[e.status];
     }
-    if (e instanceof Error) {
-      // AbortSignal.timeout fails one request with a TimeoutError; fetch fails with a TypeError for
-      // a network failure ('fetch failed'), and so does reading a body whose connection broke
-      // ('terminated').
-      return e.name === 'TimeoutError'
-        ? GraphTimeoutError
-        : e.name === 'AbortError' || e.message === 'fetch failed' || e.message === 'terminated'
-          ? GraphUnavailableError
-          : undefined;
-    }
+    // A timeout or a broken connection of the http-client provider is mapped in the base.
     return undefined;
   }
 

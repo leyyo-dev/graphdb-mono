@@ -1,6 +1,8 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import type { TestHttpServer } from '@leyyo/test';
+import { vitestKit } from '@leyyo/test/vitest';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -107,5 +109,61 @@ describe('[3.1] error mapping', () => {
   test('[3.1.4] a 429 is GraphQuotaError (2026-11-15), not GraphUnavailableError', () => {
     const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
     assert.ok(db.mapError(arangoError(0, 429)) instanceof GraphQuotaError);
+  });
+});
+
+describe('[3.2] limits against a fake server', () => {
+  let fake: TestHttpServer;
+  /** Whether the fake server leaves the next queries without an answer. */
+  let isSilent = false;
+
+  beforeEach(async () => {
+    isSilent = false;
+    fake = await vitestKit.httpServer((request) => {
+      if (request.path.includes('/_api/version')) {
+        return { status: 200, body: { server: 'arango', version: '3.12.0', license: 'community' } };
+      }
+      if (isSilent) {
+        return new Promise<never>(() => undefined);
+      }
+      return {
+        status: 201,
+        body: { result: [1], hasMore: false, cached: false, error: false, code: 201 },
+      };
+    });
+  });
+
+  afterEach(() => {
+    graphs.$testReset();
+  });
+
+  test('[3.2.1] the server kills a query after queryTimeoutMs itself (maxRuntime); 0 sends none', async () => {
+    const db = GraphdbArango.create().configure({ url: fake.url, queryTimeoutMs: 1500 }).attach();
+    await db.connect();
+    testMatch.same(await db.execute('RETURN 1'), { rows: [1] });
+    const sent = fake.requests.find((r) => r.path.includes('/_api/cursor'));
+    testMatch.like(sent?.body, { query: 'RETURN 1', options: { maxRuntime: 2 } });
+    await db.close();
+    graphs.$testReset();
+    const off = GraphdbArango.create().configure({ url: fake.url, queryTimeoutMs: 0 }).attach();
+    await off.connect();
+    await off.execute('RETURN 2');
+    const plain = fake.requests.filter((r) => r.path.includes('/_api/cursor')).at(-1);
+    const options = (plain?.body as { options?: { maxRuntime?: number } } | undefined)?.options;
+    assert.equal(options?.maxRuntime, undefined);
+    await off.close();
+  });
+
+  test('[3.2.2] a query without an answer fails after its limit and a grace with GraphTimeoutError', async () => {
+    const db = GraphdbArango.create().configure({ url: fake.url, queryTimeoutMs: 1000 }).attach();
+    await db.connect();
+    isSilent = true;
+    const startedAt = Date.now();
+    const error = await testTool.rejectionOf(db.execute('RETURN 1'));
+    const tookMs = Date.now() - startedAt;
+    assert.ok(error instanceof GraphTimeoutError);
+    assert.ok(!(error instanceof GraphUnavailableError));
+    assert.ok(tookMs >= 1900 && tookMs < 4000, String(tookMs));
+    await db.close();
   });
 });
