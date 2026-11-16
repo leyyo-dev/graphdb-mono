@@ -34,7 +34,6 @@ export {
   graphdbMetrics,
   type GraphdbMetrics,
   type GraphOperation,
-  type MetricFactory,
   type OperationResult,
 } from './metrics.ts';
 export { graphs, type GraphdbBaseClass, type GraphPool } from './pool.ts';

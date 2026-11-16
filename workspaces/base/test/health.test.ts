@@ -1,9 +1,13 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections, ServiceUnavailableError, TooManyRequestsError } from '@leyyo/core';
+import {
+  config,
+  connections,
+  ServiceUnavailableError,
+  testResets,
+  TooManyRequestsError,
+} from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import '@leyyo/app-infra';
-import { health } from '@leyyo/app-infra';
 import {
   GraphAuthenticationError,
   GraphHost,
@@ -14,12 +18,12 @@ import {
 } from '@leyyo/graphdb';
 import { FakeDatabase, fakeLibraryError } from './fake.ts';
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   connections.$testReset();
   graphs.$testReset();
-  health.$testReset();
   config.$testReset();
+  await testResets.$testRun();
 });
 
 describe('[5.1] health checks', () => {

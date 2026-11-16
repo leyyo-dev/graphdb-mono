@@ -3,12 +3,6 @@ import { GRAPHDB_DEFAULT_NAME, type GraphdbBase } from './base.ts';
 import { graphdbHooks, type GraphdbHook } from './hooks.ts';
 
 /**
- * The names of the health checks the host registered; a check is registered once per process, and
- * `$testReset` of the pool forgets them. Internal: not exported from the package.
- */
-export const healthChecks = new Set<string>();
-
-/**
  * A class of graph connections, abstract ones included. Only its prototype and name are needed, so
  * classes with a protected constructor (every driver) fit too.
  */
@@ -106,7 +100,6 @@ export class GraphPoolImpl implements GraphPool {
     this._databases.clear();
     this._pending.clear();
     graphdbHooks.$testReset();
-    healthChecks.clear();
   }
 
   /** Remembers a setup until it is attached. */

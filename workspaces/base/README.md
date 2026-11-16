@@ -140,9 +140,9 @@ Its health check shows `required: false`, and `usedBy` lists the classes that in
 
 ## Health and metrics
 
-When the application has imported `@leyyo/app-infra`, `GraphHost` gives every connection a
-non-critical health check, `graphdb-<name>` (`ping()`), and `graphdbMetrics` measures the
-operations on the metrics endpoint:
+`GraphHost` registers a non-critical health check per connection, `graphdb-<name>` (`ping()`), in
+`healthChecks` of `@leyyo/core`, and `graphdbMetrics` measures the operations through
+`metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 
 | Metric                               | Labels                       |
 | ------------------------------------ | ---------------------------- |
@@ -152,7 +152,11 @@ operations on the metrics endpoint:
 `op` is `connect`, `execute` or `ping` (the health check, kept apart from `execute`); `result` is
 `ok`, `conflict` (`GraphConflictError` or `GraphConstraintError`) or `error`. They are measured in
 the base, so every driver has them. The labels never hold the query, its parameters, node ids or
-graph labels. Without `@leyyo/app-infra` nothing is measured.
+graph labels.
+
+The package never depends on `@leyyo/app-infra`: when the application imports it, it plugs
+itself into these contracts, runs the checks and serves the metrics; without it nothing is checked
+or measured. A test plugs the recorder of `testTool.infra()` (`@leyyo/core/testing`) instead.
 
 ## Testing
 

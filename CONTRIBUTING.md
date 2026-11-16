@@ -38,11 +38,15 @@ standard TC39 decorators, `@leyyo/core` imported first.
   with the lifecycle.
 - A driver maps the errors of its library to the error classes of `@leyyo/graphdb` in
   `errorClassOf`. A client of our own (ArcadeDB, Neptune) throws them itself.
-- When the application has imported `@leyyo/app-infra`, `GraphHost` registers a non-critical
-  health check per connection (`graphdb-<name>`); the package never loads it itself. The host also
-  attaches `graphdbMetrics` (`graphdb_operations_total{connection, op, result}`,
-  `graphdb_operation_duration_seconds{connection, op}`), measured in the base for every driver;
-  labels never hold the query, its parameters, node ids or graph labels (`inf.4.3`).
+- `GraphHost` registers a non-critical health check per connection (`graphdb-<name>`) in
+  `healthChecks` of `@leyyo/core`, and `graphdbMetrics`
+  (`graphdb_operations_total{connection, op, result}`,
+  `graphdb_operation_duration_seconds{connection, op}`) creates its metrics through
+  `metricFactory` of `@leyyo/core` at their first use, measured in the base for every driver;
+  labels never hold the query, its parameters, node ids or graph labels (`inf.4.3`). The package
+  never depends on `@leyyo/app-infra` (`inf.8.1`); it plugs into those contracts when the
+  application imports it. Tests read them from the recorder of `testTool.infra()` (`infra: true`
+  in the contract suite).
 - Hooks (`docs/hooks.md` of leyyo/common-mono): `graphs.hook(...)` attaches a `GraphdbHook`
   (`SourceHook` of `@leyyo/core`) or a transport to `graphdbHooks` (`src/hooks.ts`, not exported).
   `GraphdbBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`

@@ -5,19 +5,18 @@ import {
   type Connection,
   OnBootstrap,
   OnShutdown,
-  packageGuard,
+  healthChecks,
 } from '@leyyo/core';
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
-import { graphdbMetrics } from './metrics.ts';
-import { healthChecks, graphs, type GraphPoolImpl } from './pool.ts';
+import { graphs, type GraphPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const databasePool = graphs as GraphPoolImpl;
 
 /**
  * Puts the graph connections into the lifecycle: they open at bootstrap and close at shutdown.
- * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
- * health check, `graphdb-<name>`, and `graphdbMetrics` measures the operations. Joins the
+ * Every connection gets a non-critical health check, `graphdb-<name>`, through `healthChecks` of
+ * `@leyyo/core`; it runs once the application plugs a health package into the core. Joins the
  * application when the package is imported; never call it yourself.
  */
 @Injectable()
@@ -40,7 +39,7 @@ export class GraphHost {
         }),
       ),
     );
-    await this._attachInfra();
+    this._registerChecks();
   }
 
   /**
@@ -61,27 +60,17 @@ export class GraphHost {
     });
   }
 
-  /**
-   * A check per connection and the metrics of `graphdbMetrics`, when the application has imported
-   * `@leyyo/app-infra`; it is never loaded from here, so an application without it gets no infra
-   * endpoints.
-   */
-  private async _attachInfra(): Promise<void> {
-    if (!packageGuard.has('@leyyo/app-infra')) {
-      return;
-    }
-    const infra = await import('@leyyo/app-infra');
-    graphdbMetrics.attach(infra.metrics);
+  /** A non-critical check per connection, `graphdb-<name>`, registered once per process. */
+  private _registerChecks(): void {
     for (const connection of databasePool.list()) {
       const name = `graphdb-${connection.name}`;
       if (!healthChecks.has(name)) {
-        infra.health.register({
+        healthChecks.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        healthChecks.add(name);
       }
     }
   }

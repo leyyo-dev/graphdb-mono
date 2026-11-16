@@ -21,7 +21,8 @@ Out of scope, for good or for now:
   reads `process.env`.
 - **OGMs, migrations, schema management.**
 - **Transactions, streams, batches.** The application uses `native` (see `todo.md`).
-- **Ping loops.** Health checks and metrics come through `@leyyo/app-infra` (decision 11).
+- **Ping loops.** Health checks and metrics go through the contracts of `@leyyo/core`
+  (`healthChecks`, `metricFactory`), which `@leyyo/app-infra` plugs into (decision 11).
 
 ## 2. Not providers
 
@@ -263,7 +264,8 @@ Taken on 2026-11-07:
     depth and shortest paths. It runs no query language, since the drivers share none: `execute`
     refuses every query with a `DeveloperError`. `graphSuite` runs against it; its `wrong` query
     is optional for this.
-11. **Health and metrics** (2026-11-07, through `@leyyo/app-infra`). A non-critical check
+11. **Health and metrics** (2026-11-07; through `healthChecks` and `metricFactory` of `@leyyo/core`
+    since 2026-11-16, no longer through `@leyyo/app-infra`). A non-critical check
     `graphdb-<name>` per connection, and `graphdb_operations_total{connection, op, result}` and
     `graphdb_operation_duration_seconds{connection, op}`, measured in the base around `connect`,
     `execute` and `ping`, so every driver has them; `ping` is its own `op`, as in columnar-mono.
