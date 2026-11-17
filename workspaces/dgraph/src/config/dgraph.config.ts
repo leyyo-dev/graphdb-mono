@@ -29,7 +29,7 @@ export class GraphdbDgraphConfig extends GraphdbServerConfig implements GraphdbD
   @Field('leyyo.graphdb.dgraph.DgraphSslMode | undefined') @Sealed() sslmode:
     DgraphSslMode | undefined;
   /** `GRAPHDB_DGRAPH_API_KEY`: an API key of Dgraph Cloud. */
-  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
   /** `GRAPHDB_DGRAPH_BEARER_TOKEN`: a bearer token. */
-  @Field('text | undefined') @Secret() @Sealed() bearerToken: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() bearerToken: string | undefined;
 }

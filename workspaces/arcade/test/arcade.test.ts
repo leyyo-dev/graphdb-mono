@@ -263,7 +263,7 @@ describe('[3.1] against a fake server', () => {
 
   test('[3.1.10] an ok answer that is no JSON object fails as GraphDatabaseError, never as no rows', async () => {
     const db = await opened();
-    for (const body of ['<html>proxy</html>', '[1, 2]', '"text"']) {
+    for (const body of ['<html>proxy</html>', '[1, 2]', '"leyyo.core.PlainText"']) {
       reply = { status: 200, body };
       const error = await testTool.rejectionOf(db.execute('RETURN 1'));
       assert.ok(error instanceof GraphDatabaseError, body);

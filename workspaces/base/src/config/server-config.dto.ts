@@ -4,9 +4,9 @@ import type { GraphdbPoolOptions, GraphdbServerOptions } from '../server.ts';
 /** The pool part of a driver's config (`<PREFIX>_POOL_MAX`, `_POOL_IDLE_TIMEOUT_MS`). */
 export class GraphdbPoolConfig implements GraphdbPoolOptions {
   /** The most connections open at once. */
-  @Field('integer | undefined') max: number | undefined;
+  @Field('leyyo.core.Integer | undefined') max: number | undefined;
   /** How long an unused connection stays open. */
-  @Field('integer | undefined') idleTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') idleTimeoutMs: number | undefined;
 }
 
 /**
@@ -16,17 +16,17 @@ export class GraphdbPoolConfig implements GraphdbPoolOptions {
  */
 export class GraphdbServerConfig implements GraphdbServerOptions {
   /** Where the server is, in the driver's scheme. */
-  @Field('text') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText') @Sealed() url!: string;
   /** The database on the server; the server's default when missing. */
-  @Field('text | undefined') @Sealed() database: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() database: string | undefined;
   /** The user. */
-  @Field('text | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
   /** The password. */
-  @Field('text | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
   /** The pool of connections. */
   @Field(GraphdbPoolConfig) pool!: GraphdbPoolConfig;
   /** How long opening a connection may take. */
-  @Field('integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
   /** How long a query may run. */
-  @Field('integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
 }
