@@ -30,3 +30,8 @@ maxDepth, where })`, `hasPath(from, to, { types, maxDepth })`, `ancestors` / `de
     transaction, and `run(query)` as the escape hatch.
   - Edge properties are filterable in every walk (an owner, an expiry), since products scope
     their graphs by them.
+
+## From the notes (user, 2026-11-17)
+
+- [9][low] dgraph parses an answer with `JSON.parse` unguarded (`dgraph/src/dgraph.ts` near 135); a
+  non-JSON 2xx becomes a native `SyntaxError` (defect catalog D5).
