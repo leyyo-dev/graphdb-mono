@@ -1,0 +1,269 @@
+# Use cases
+
+The reasons behind features, written down when they were decided, so the examples, the tutorials
+and the getting-started guide (Phase 6 of `todo.md` in leyyo/common-mono) can tell the story behind
+each API. One section per feature: the situation, what NestJS does, what Leyyo offers, what it
+brings and why it is shaped this way.
+
+## Seven graph databases, one setup and one lifecycle (2026-11-07)
+
+**Situation.** A team keeps its social graph in Neo4j, a second product runs on ArangoDB, and a
+data team wants to try Neptune. Every library connects in its own way (Bolt, gRPC, HTTP,
+WebSocket), reads its own options, opens and closes on its own, and nothing in the application
+knows when they are ready.
+
+**In NestJS.** There is no official graph package. For Neo4j there are community modules
+(`nest-neo4j` and similar); for ArangoDB, Dgraph, ArcadeDB, Neptune or Gremlin the team writes a
+custom provider around the library by hand, with its own `onModuleInit` / `onApplicationShutdown`,
+its own config keys and its own injection token. Each database ends up set up differently.
+
+**What Leyyo offers.** One setup chain for every driver (`create(name?)`, `.configure(...)`,
+optional `.native(...)`, `.attach()`), opened at bootstrap and closed at shutdown by `GraphHost`,
+and injected lazily by name and, when needed, by class:
+
+```ts
+import { Injectable } from '@leyyo/core';
+import { InjectGraph, type GraphdbBase } from '@leyyo/graphdb';
+import { GraphdbArango } from '@leyyo/graphdb-arango';
+import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
+
+GraphdbNeo4j.create().configure(GRAPHDB_NEO4J_CONFIG).attach(); // GRAPHDB_NEO4J_*
+GraphdbArango.create('social').configure({ url, database: 'social', user, password }).attach();
+
+@Injectable()
+class FriendService {
+  @InjectGraph() accessor graph!: GraphdbBase;
+  @InjectGraph(GraphdbArango, 'social') accessor social!: GraphdbArango; // native: arangojs
+
+  async friendsOf(id: string): Promise<{ name: string }[]> {
+    const query = 'MATCH (:User { id: $id })-[:FRIEND]->(f) RETURN f.name AS name';
+    return (await this.graph.execute<{ name: string }>(query, { id })).rows;
+  }
+}
+```
+
+**What it brings.**
+
+- Neo4j, Memgraph, Dgraph, ArangoDB, ArcadeDB, Neptune and any Gremlin Server (JanusGraph,
+  TinkerGraph, Cosmos DB) are set up the same way; learning one driver is learning all of them.
+- A connection that cannot open stops the start, instead of failing on the first request.
+- A shutdown closes every connection, also one still opening, and a failed close never keeps the
+  others open.
+- Another named connection reads its own keys (`GRAPHDB_NEO4J_REPORTS_*`) with no extra code.
+
+**Why it is shaped this way.** There is no common graph API (`addNode`, `neighbors`, ...): every
+database keeps its own language (Cypher, AQL, DQL, Gremlin, ArcadeDB SQL), run through
+`execute(query, params)` with its own parameter form, and everything else goes through `native`,
+the library's own client. A shared API would have been the weakest of seven languages (decision
+2 of `design.md`). Memgraph builds on the Neo4j driver, so one copy of `neo4j-driver` serves
+both.
+
+## One set of errors for every graph library (2026-11-07)
+
+**Situation.** `neo4j-driver` throws `Neo4jError` with codes like
+`Neo.ClientError.Schema.ConstraintValidationFailed`, arangojs an `ArangoError` with a numeric
+`errorNum`, Gremlin Server a status code, Neptune a JSON `code`. A service that wants to answer a
+duplicate with 409 and an outage with 503 writes a different `catch` for each.
+
+**In NestJS.** Library errors pass through as they are; an exception filter per library maps them
+by hand, and a 500 is what the client sees when a mapping is missing.
+
+**What Leyyo offers.** Every driver maps its library's errors to eight classes of `@leyyo/graphdb`,
+each extending a status class of `@leyyo/core`, with the original error as `cause`:
+
+```ts
+import { GraphConstraintError, GraphUnavailableError } from '@leyyo/graphdb';
+
+try {
+  await graph.execute('CREATE (:User { email: $email })', { email });
+} catch (e) {
+  if (e instanceof GraphConstraintError) throw new EmailTakenError({ email }); // a 409 anyway
+  throw e;
+}
+```
+
+`GraphUnavailableError` (503), `GraphAuthenticationError`, `GraphTimeoutError` (504),
+`GraphQuotaError` (429), `GraphConstraintError` and `GraphConflictError` (409), `GraphQueryError`
+and `GraphDatabaseError`. Errors thrown by calls on `native` are turned into the same classes with
+`graph.mapError(e)`.
+
+**What it brings.**
+
+- One `catch` works on every database; switching from Neo4j to Memgraph changes no error handling.
+- The HTTP status is right without a filter: a broken connection is 503, a timeout 504, throttling
+  429, a constraint 409.
+- Only `GraphUnavailableError` marks an optional connection down; a refused grant or a throttled
+  query fails only that call.
+- The params carry the connection name and the operation, never the query parameters, so logs
+  hold no user data.
+
+**Why it is shaped this way.** Errors are told apart by class, never by a code (`err.1.1`).
+Throttling is a 429 in every Leyyo package (decision 13), never a timeout, so retries and alerts
+read it the same way everywhere.
+
+## Transactions in one shape (2026-11-11)
+
+**Situation.** Moving an edge from one node to another takes two queries that must both happen or
+neither. Each library opens a transaction differently: a Neo4j session, an ArangoDB stream
+transaction with its collections declared up front, an ArcadeDB HTTP session, a Gremlin session
+client.
+
+**In NestJS.** Nothing for graphs; `@Transactional` style helpers exist for TypeORM and Prisma
+only. The team writes begin, commit and rollback per library.
+
+**What Leyyo offers.** `transaction(work, options?)`: the queries of `tx.execute` are committed
+when `work` ends and rolled back when it throws, and the error comes out as it was thrown.
+
+```ts
+await social.transaction(
+  async (tx) => {
+    await tx.execute('REMOVE { _key: @key } IN follows', { key });
+    await tx.execute('INSERT { _from: @from, _to: @to } INTO follows', { from, to });
+  },
+  { write: ['follows'] }, // ArangoDB declares the collections it writes
+);
+```
+
+**What it brings.**
+
+- The same code shape on Neo4j, Memgraph, ArangoDB, ArcadeDB and Gremlin.
+- A database without transactions (Neptune over HTTP, TinkerGraph, Dgraph today) refuses with the
+  developer error `leyyo.graphdb.no-transactions` instead of silently running the queries one by
+  one.
+- A query run after the work ended is a developer error (`leyyo.graphdb.transaction-ended`), so a
+  forgotten `await` is found at once.
+- An error of the work never marks the connection down; only the database's own failures do.
+
+## A shared suite every driver passes, and a memory graph for tests (2026-11-07)
+
+**Situation.** Seven drivers written against seven libraries drift: one returns integers as
+objects, another maps a timeout to the wrong class. A team that tests its own service needs a
+graph without starting a container.
+
+**In NestJS.** No shared contract exists between graph modules. For tests a team mocks the driver
+or starts a real database.
+
+**What Leyyo offers.** `graphSuite` of `@leyyo/graphdb/testing` runs the same tests (setup checks,
+the pool, `execute` with parameters, transactions, every error class) on every driver; the driver
+only gives its queries in its own language. `GraphdbMemory` is a graph in memory whose `native`
+is a `MemoryGraph` with nodes, edges, unique constraints, `neighbors`, `traverse` and
+`shortestPath`.
+
+```ts
+import { graphSuite } from '@leyyo/graphdb/testing';
+
+graphSuite(2, {
+  attach: (name) => GraphdbArango.create(name).configure(server).attach(),
+  dialect: {
+    insert: async (db, scope, row) => {
+      await db.execute('INSERT { _key: TO_STRING(@id), id: @id, name: @name } INTO @@c', {
+        '@c': scope,
+        ...row,
+      });
+    },
+    // prepare, cleanup, selectAll, rename, wrong, hasConstraints, transaction ...
+  },
+});
+```
+
+**What it brings.**
+
+- Every driver behaves the same where it matters; a new driver is done when the suite passes.
+- A driver's suite runs when its server is set (`GRAPHDB_{DRIVER}_URL`) and is skipped otherwise,
+  so the repository's tests run on any machine.
+- Service tests can use `GraphdbMemory` for code that works on `native` graph operations, with no
+  container.
+
+**Why it is shaped this way.** The memory graph runs no query language, since the drivers share
+none: its `execute` refuses every query with a developer error. It is the data structure for tests,
+not a fake Cypher engine (decision 10).
+
+## AWS Neptune with IAM (2026-11-07)
+
+**Situation.** Neptune with IAM authentication expects every openCypher request signed with SigV4,
+with credentials from the AWS default chain. `neo4j-driver` cannot sign requests.
+
+**In NestJS.** No package; the team signs HTTPS requests by hand with `@smithy/signature-v4` or
+`aws4`, and maps Neptune's JSON errors by hand.
+
+**What Leyyo offers.** `@leyyo/graphdb-neptune` sends openCypher over HTTPS, signed when `isIam`
+is on, through the `http-client` provider the application attached (`@leyyo/http`):
+
+```ts
+import { GraphdbNeptune } from '@leyyo/graphdb-neptune';
+
+GraphdbNeptune.create().configure({ url, isIam: true, region: 'eu-west-1' }).attach();
+```
+
+**What it brings.**
+
+- No keys in config: credentials come from the AWS SDK's default chain, or from a `credentials`
+  provider function in the options.
+- Neptune's `ThrottlingException` is a `GraphQuotaError`, its timeouts a `GraphTimeoutError`, like
+  every other driver.
+- The requests go through the application's HTTP provider, so its proxy, TLS and timeouts apply.
+
+**Status.** Tested only against a fake server so far; the suite has not run on a real cluster
+(todo [1], `acc`). Gremlin on Neptune works through `@leyyo/graphdb-gremlin` without IAM; signing
+its WebSocket handshake is planned (todo [3], `acc`).
+
+## Neo4j integers read whole (2026-11-16)
+
+**Situation.** Neo4j stores 64-bit integers. `neo4j-driver` returns them as `Integer` objects by
+default, so `row.count + 1` fails; with `disableLosslessIntegers` it returns plain numbers and
+silently loses the digits of large ids. On the way in, a JS number goes out as a float, and
+`LIMIT $n` refuses it.
+
+**In NestJS.** Every team meets this and writes a `toNumber()` helper, or turns lossless integers
+off and accepts the risk.
+
+**What Leyyo offers.** Rows hold a safe integer as a number and a larger one as the string of its
+digits (as the Dgraph driver does); a safe integer parameter is sent as an `Integer`.
+`.native({ disableLosslessIntegers: false })` keeps neo4j's `Integer` for who wants it.
+
+**What it brings.**
+
+- `LIMIT $n` and arithmetic on counts just work.
+- No silent loss of digits in large ids.
+
+## Health checks, metrics and hooks per connection (2026-11-07, 2026-11-16)
+
+**Situation.** Operations want to see each graph connection on the health page and in Prometheus,
+and a platform team wants to know when a connection opens or closes.
+
+**In NestJS.** `@nestjs/terminus` has indicators for a few databases, not for graphs; a custom
+indicator and Prometheus counters are written per connection.
+
+**What Leyyo offers.** Every connection gets a non-critical health check `graphdb-<name>` and the
+metrics `graphdb_operations_total{connection, op, result}` and
+`graphdb_operation_duration_seconds{connection, op}`, measured in the base, so every driver has
+them. `graphs.hook(hookOrTransport)` tells a hook or a transport when a connection opened or
+closed (`graphdb.opened`, `graphdb.closed`), with the secrets of the config as digests.
+
+**What it brings.**
+
+- Nothing to write per driver or per connection; `@leyyo/app-infra` exposes them when imported.
+- The labels never hold a query, its parameters or node ids, so the metrics stay small and safe.
+
+## Dgraph writes in `execute` (planned, todo [5])
+
+**Situation.** Dgraph's `execute` runs read-only DQL queries today; mutations, upserts and schema
+changes go through `native` (dgraph-js's own client).
+
+**Planned.** `execute` will run and commit an upsert block, and `transaction` will use
+`newTxn()`, so Dgraph joins the transaction shape of the other drivers.
+
+## Large answers as streams (planned, todo [6])
+
+**Situation.** `execute` collects every row of an answer into `rows`. A query over a large part
+of the graph holds it all in memory.
+
+**Planned.** Answers as a stream, on each library's own streaming (Neo4j `session.run`, ArangoDB
+cursor batches, Gremlin `client.stream`).
+
+## At parity with NestJS
+
+- **The library's own client.** `native` gives the driver of the library (neo4j-driver's
+  `Driver`, arangojs's `Database`, ...), as a hand-written Nest provider would.
+- **Several named connections.** Possible in Nest with one injection token per connection; Leyyo
+  names them in `create(name)` and reads their config keys from the name.
