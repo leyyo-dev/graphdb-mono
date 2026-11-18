@@ -232,6 +232,14 @@ describe('[3.1] against a fake server', () => {
     }
     await db.close();
   });
+
+  test('[3.1.12] integers beyond 2^53 come as exact decimal strings, safe numbers stay numbers', async () => {
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
+    await db.connect();
+    reply = { status: 200, body: '{"results":[{"big":9007199254740993,"n":7}]}' };
+    testMatch.same(await db.execute('RETURN 1'), { rows: [{ big: '9007199254740993', n: 7 }] });
+    await db.close();
+  });
 });
 
 describe('[3.2] config', () => {

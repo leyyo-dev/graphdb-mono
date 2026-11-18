@@ -4,6 +4,14 @@ import type { GraphErrorClass } from './base.ts';
 import { GraphTimeoutError } from './graph-timeout.error.ts';
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
 
+/** The third argument of a `JSON.parse` reviver: the source text of a primitive value. */
+interface JsonContext {
+  readonly source?: string;
+}
+
+/** A JSON number literal without a fraction or an exponent. */
+const INTEGER_LITERAL = /^-?(0|[1-9]\d*)$/;
+
 /** One JSON request of a driver whose client speaks HTTP itself (ArcadeDB, Neptune). */
 export interface GraphHttpRequest {
   /** Where the request goes. */
@@ -176,19 +184,37 @@ class GraphHttpImpl implements GraphHttp {
     return config.isLoaded ? config.get(defaults).timeoutMs : undefined;
   }
 
-  /** The JSON object of a body; `{}` when it is empty, `undefined` when it is not an object. */
+  /**
+   * The JSON object of a body; `{}` when it is empty, `undefined` when it is not an object.
+   * Integers beyond 2^53 come as decimal strings, as the neo4j driver gives them, never rounded.
+   */
   private _jsonOf(text: string): Record<string, unknown> | undefined {
     if (text === '') {
       return {};
     }
     try {
-      const parsed: unknown = JSON.parse(text);
+      const parsed: unknown = JSON.parse(text, (_key, value: unknown, context?: JsonContext) =>
+        this._exactOf(value, context),
+      );
       return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
         ? (parsed as Record<string, unknown>)
         : undefined;
     } catch {
       return undefined;
     }
+  }
+
+  /** A parsed value, an integer literal outside the safe range as its decimal source text. */
+  private _exactOf(value: unknown, context: JsonContext | undefined): unknown {
+    if (
+      typeof value === 'number' &&
+      !Number.isSafeInteger(value) &&
+      context?.source !== undefined &&
+      INTEGER_LITERAL.test(context.source)
+    ) {
+      return context.source;
+    }
+    return value;
   }
 }
 

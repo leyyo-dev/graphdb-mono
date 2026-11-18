@@ -274,6 +274,18 @@ describe('[3.1] against a fake server', () => {
     testMatch.same(await db.execute('RETURN 1'), { rows: [] });
     await db.close();
   });
+
+  test('[3.1.11] integers beyond 2^53 come as exact decimal strings, safe numbers stay numbers', async () => {
+    const db = await opened();
+    reply = {
+      status: 200,
+      body: '{"result":[{"big":9007199254740993,"low":-9007199254740993,"n":7,"x":1.5,"e":1e300}]}',
+    };
+    testMatch.same(await db.execute('RETURN 1'), {
+      rows: [{ big: '9007199254740993', low: '-9007199254740993', n: 7, x: 1.5, e: 1e300 }],
+    });
+    await db.close();
+  });
 });
 
 /** Starts a JSON answer and breaks the connection while its body is sent. */
