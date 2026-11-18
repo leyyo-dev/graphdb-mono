@@ -406,11 +406,14 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     void opening.then(
       (native) => {
         if (isLate) {
-          this.shut(native).catch((e: unknown) => {
-            logger.named(this).warn('A graph client that opened too late failed to close', e, {
-              database: this.name,
+          // A `shut` that throws at once lands in the catch too, never in the process.
+          Promise.resolve()
+            .then(() => this.shut(native))
+            .catch((e: unknown) => {
+              logger.named(this).warn('A graph client that opened too late failed to close', e, {
+                database: this.name,
+              });
             });
-          });
         }
       },
       () => undefined,
