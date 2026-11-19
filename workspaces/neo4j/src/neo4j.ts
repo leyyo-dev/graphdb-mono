@@ -32,7 +32,7 @@ export class GraphdbNeo4jSetup<D extends GraphdbNeo4j = GraphdbNeo4j> extends Gr
   Config
 > {}
 
-const log = logger.named('leyyo.graphdb.neo4j');
+const log = logger.named('leyyo.graphdb.GraphdbNeo4j');
 
 /**
  * The least the client waits past the time limit of a query: Neo4j checks the time limits of its

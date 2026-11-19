@@ -10,6 +10,8 @@ import {
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
 import { graphs, type GraphPoolImpl } from './pool.ts';
 
+const log = logger.named('leyyo.graphdb.GraphHost');
+
 // The pool with the methods the package uses itself.
 const databasePool = graphs as GraphPoolImpl;
 
@@ -53,9 +55,7 @@ export class GraphHost {
     const results = await Promise.allSettled(list.map((d) => d.close()));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
-        logger
-          .named(this)
-          .warn('A graph connection failed to close', r.reason, { database: list[index]?.name });
+        log.warn('A graph connection failed to close', r.reason, { database: list[index]?.name });
       }
     });
   }

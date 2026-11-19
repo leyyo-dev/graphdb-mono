@@ -97,7 +97,7 @@ const QUERY_TIMEOUT_GRACE_MS = 5000;
 /** The longest time `setTimeout` waits; a longer one fires at once. */
 const MAX_TIMER_MS = 2_147_483_647;
 
-const log = logger.named('leyyo.graphdb.gremlin');
+const log = logger.named('leyyo.graphdb.GraphdbGremlin');
 
 /**
  * A database behind a Gremlin Server (JanusGraph, TinkerGraph, Cosmos DB, Neptune) through

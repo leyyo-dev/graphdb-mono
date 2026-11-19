@@ -20,6 +20,8 @@ import { GraphTimeoutError } from './graph-timeout.error.ts';
 import type { GraphQuotaError } from './graph-quota.error.ts';
 import type { GraphQueryError } from './graph-query.error.ts';
 
+const log = logger.named('leyyo.graphdb.GraphdbBase');
+
 /** One of the error classes of the package; a driver maps the errors of its library to them. */
 export type GraphErrorClass =
   | typeof GraphUnavailableError
@@ -271,8 +273,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       .filter(([k, v]) => v !== undefined && given[k] !== undefined)
       .map(([k]) => k);
     if (overridden.length > 0) {
-      logger.named(this).warn('Options of .native(...) are overridden by the options', {
+      log.warn('Options of .native(...) are overridden by the options', {
         database: this.name,
+        driver: this.tech,
         options: overridden,
       });
     }
@@ -281,9 +284,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   /** Warns that the driver's library has no pool and no connect timeout to take them. */
   protected warnPoolUnused(options: { pool?: unknown; connectTimeoutMs?: unknown }): void {
     if (options.pool !== undefined || options.connectTimeoutMs !== undefined) {
-      logger.named(this).warn('This driver does not use pool and connectTimeoutMs of the options', {
+      log.warn('This driver does not use pool and connectTimeoutMs of the options', {
         database: this.name,
-        tech: this.tech,
+        driver: this.tech,
       });
     }
   }
@@ -410,8 +413,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
           Promise.resolve()
             .then(() => this.shut(native))
             .catch((e: unknown) => {
-              logger.named(this).warn('A graph client that opened too late failed to close', e, {
+              log.warn('A graph client that opened too late failed to close', e, {
                 database: this.name,
+                driver: this.tech,
               });
             });
         }
