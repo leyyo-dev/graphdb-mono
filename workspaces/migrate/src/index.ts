@@ -18,6 +18,6 @@ export {
   GRAPHDB_MIGRATE_HISTORY_KEY,
   GRAPHDB_MIGRATE_LEASE_KEY,
   GraphdbMigrateTarget,
-} from './graphdb-target.ts';
+} from './migrate-target.ts';
 export { GraphdbMigrateHost, GraphdbSeedHost } from './host.ts';
 export { statementSplitter, type StatementSplitter } from './statement-splitter.ts';

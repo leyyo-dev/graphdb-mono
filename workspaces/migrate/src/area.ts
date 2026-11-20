@@ -6,7 +6,7 @@ import {
   type MigrateReport,
 } from '@leyyo/migrate';
 import { graphs, type GraphdbBase } from '@leyyo/graphdb';
-import { GraphdbMigrateTarget } from './graphdb-target.ts';
+import { GraphdbMigrateTarget } from './migrate-target.ts';
 
 /** The extension of the files of each database: its own language. */
 export const GRAPHDB_MIGRATE_EXTENSIONS: Readonly<Record<string, string>> = {
@@ -44,17 +44,11 @@ export const graphdbArea: MigrateArea<GraphdbBase, GraphdbBase> = {
   area: 'graphdb',
   migrations: graphdbMigrations,
   seeds: graphdbSeeds,
-  /**
-   *
-   */
+  /** The attached connections of the area. */
   connections: () => graphs.list(),
-  /**
-   *
-   */
+  /** The target of a connection: its lock, its history and how a step runs. */
   target: (db) => new GraphdbMigrateTarget(db),
-  /**
-   *
-   */
+  /** The file steps of a connection. */
   files: (kind, db, environment) => {
     const extension = GRAPHDB_MIGRATE_EXTENSIONS[db.tech];
     return extension === undefined

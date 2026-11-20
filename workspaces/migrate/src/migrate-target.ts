@@ -88,9 +88,7 @@ export class GraphdbMigrateTarget implements MigrateTarget<GraphdbBase> {
     this.name = _db.name;
   }
 
-  /**
-   *
-   */
+  /** Holds the lock of the connection while `work` runs, with the history created when it is missing. */
   locked<T>(work: (session: MigrateSession<GraphdbBase>) => Promise<T>): Promise<T> {
     return migrateLease.hold(
       new GraphdbLeaseStore(this._db),
