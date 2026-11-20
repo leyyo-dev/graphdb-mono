@@ -52,6 +52,12 @@ export interface GraphSuiteTarget {
   readonly attach: (name: string) => GraphdbBase;
   /** How the suite works on the database. */
   readonly dialect: GraphSuiteDialect;
+  /**
+   * Tests the target cannot pass, by their id within the file (`'6.1'` for `[2.6.1]`), with the
+   * reason; for databases that differ (a Gremlin Server without transactions writes no records).
+   * They are skipped.
+   */
+  readonly gaps?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -196,6 +202,70 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
       await assert.rejects(other.execute(dialect.wrong ?? 'RETURN 1'), GraphUnavailableError);
       await assert.rejects(other.ping(), GraphUnavailableError);
       assert.throws(() => other.native, DeveloperError);
+    });
+  });
+
+  describe(`[${n}.6] records`, () => {
+    // The lease of a migration run of Velo's catalog graph, under a key of this run only.
+    const key = (name: string): string => `suite:${suffix}:${name}`;
+    /** `test`, skipped for a gap of the target. */
+    const at =
+      (id: string) =>
+      (title: string, body: () => Promise<void>): void => {
+        (target.gaps?.[id] === undefined ? test : test.skip)(title, body);
+      };
+
+    at('6.1')(
+      `[${n}.6.1] a missing record is written once; a second taker is refused`,
+      async () => {
+        const lease = key('lease-1');
+        assert.equal(await db.getRecord(lease), undefined);
+        assert.equal(await db.setRecordIf(lease, undefined, 'pod-a'), true);
+        assert.equal(await db.setRecordIf(lease, undefined, 'pod-b'), false);
+        assert.equal(await db.getRecord(lease), 'pod-a');
+        assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), true);
+      },
+    );
+
+    at('6.2')(
+      `[${n}.6.2] a record is written from the value read; a stale value is refused`,
+      async () => {
+        const lease = key('lease-2');
+        await db.setRecordIf(lease, undefined, 'pod-a|100');
+        assert.equal(await db.setRecordIf(lease, 'pod-a|100', 'pod-b|200'), true);
+        assert.equal(await db.setRecordIf(lease, 'pod-a|100', 'pod-c|300'), false);
+        assert.equal(await db.getRecord(lease), 'pod-b|200');
+        assert.equal(await db.setRecordIf(lease, 'pod-b|200', undefined), true);
+      },
+    );
+
+    at('6.3')(`[${n}.6.3] a record is removed only while it holds the value`, async () => {
+      const lease = key('lease-3');
+      await db.setRecordIf(lease, undefined, 'pod-a');
+      assert.equal(await db.setRecordIf(lease, 'pod-b', undefined), false);
+      assert.equal(await db.getRecord(lease), 'pod-a');
+      assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), true);
+      assert.equal(await db.getRecord(lease), undefined);
+      assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), false);
+    });
+
+    at('6.4')(`[${n}.6.4] of many takers at once, one wins`, async () => {
+      const lease = key('lease-4');
+      const won = await Promise.all(
+        ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((pod) => db.setRecordIf(lease, undefined, pod)),
+      );
+      assert.equal(won.filter((w) => w).length, 1);
+      const holder = await db.getRecord(lease);
+      assert.ok(holder !== undefined);
+      await db.setRecordIf(lease, holder, undefined);
+    });
+
+    at('6.5')(`[${n}.6.5] a key that is no plain text is a developer error`, async () => {
+      await assert.rejects(
+        db.getRecord('lease 1'),
+        (e: unknown) =>
+          e instanceof DeveloperError && e.code === 'leyyo.graphdb.invalid-record-key',
+      );
     });
   });
 }

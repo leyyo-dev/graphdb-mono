@@ -2,7 +2,7 @@
 
 - [1][acc] **Neptune on a real cluster** (postponed by the user, 2026-11-07):
   `@leyyo/graphdb-neptune` is tested only against a fake server; run `graphSuite` with
-  `GRAPHDB_NEPTUNE_URL` (and `GRAPHDB_NEPTUNE_REGION` for IAM) once a cluster is at hand.
+  `GRAPHDB_NEPTUNE_URL` (and `GRAPHDB_NEPTUNE_REGION` for IAM) once a cluster is at hand. With it, check the records (`[2.6]`, 2026-11-20): that Neptune takes the openCypher of `getRecord` / `setRecordIf` (`OPTIONAL MATCH … WHERE e IS NULL CREATE`, `count` after `DELETE`) and that concurrent writers are serialized or fail with `ConcurrentModificationException`; the fake server answers one request at a time and cannot show a race.
 - [3][acc] **Neptune Gremlin with IAM**: `@leyyo/graphdb-gremlin` connects to Neptune without IAM
   today; a signer of the WebSocket handshake (SigV4 headers, refreshed on reconnect) would add it,
   in `@leyyo/graphdb-neptune` on top of the Gremlin driver.

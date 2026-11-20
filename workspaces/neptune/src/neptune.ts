@@ -60,6 +60,26 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
 };
 
 /**
+ * The openCypher queries of the records (`getRecord`, `setRecordIf`): a `(:LeyyoRecord {key, value})`
+ * node per key. Neptune has no unique constraints, so each write checks and writes in one request,
+ * which is one transaction: Neptune runs a mutation query with locks on what it reads (serializable,
+ * range locks against phantoms), so of two requests that read the same record (or its absence) and
+ * write it, one waits or fails with `ConcurrentModificationException` (`false`).
+ */
+const RECORD_QUERIES = {
+  read: 'MATCH (r:LeyyoRecord {key: $key}) RETURN r.value AS value',
+  create:
+    'OPTIONAL MATCH (e:LeyyoRecord {key: $key}) WITH e WHERE e IS NULL ' +
+    'CREATE (r:LeyyoRecord {key: $key, value: $next}) RETURN count(r) AS written',
+  update:
+    'MATCH (r:LeyyoRecord {key: $key}) WHERE r.value = $expected ' +
+    'SET r.value = $next RETURN count(r) AS written',
+  remove:
+    'MATCH (r:LeyyoRecord {key: $key}) WHERE r.value = $expected ' +
+    'DELETE r RETURN count(*) AS written',
+} as const;
+
+/**
  * An AWS Neptune cluster through its openCypher HTTPS endpoint:
  * `GraphdbNeptune.create().configure(GRAPHDB_NEPTUNE_CONFIG).attach()` reads `GRAPHDB_NEPTUNE_*`,
  * `.configure({ url, isIam: true, region })` takes the options.
@@ -117,6 +137,46 @@ export class GraphdbNeptune extends GraphdbBase<
 
   protected run<R>(native: NeptuneClient, query: string, params?: GraphParams): Promise<R[]> {
     return native.openCypher<R>(query, params, { op: 'execute' });
+  }
+
+  protected async readRecord(native: NeptuneClient, key: string): Promise<string | undefined> {
+    const rows = await native.openCypher<{ value: unknown }>(
+      RECORD_QUERIES.read,
+      { key },
+      { op: 'get-record' },
+    );
+    const value = rows[0]?.value;
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  /** Checks and writes in one request (`RECORD_QUERIES`); a concurrent writer is a conflict. */
+  protected async writeRecordIf(
+    native: NeptuneClient,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (expected === undefined && next === undefined) {
+      // Removing a missing record: nothing to write, true while it is still missing.
+      return (await this.readRecord(native, key)) === undefined;
+    }
+    const query =
+      expected === undefined
+        ? RECORD_QUERIES.create
+        : next === undefined
+          ? RECORD_QUERIES.remove
+          : RECORD_QUERIES.update;
+    const rows = await native.openCypher<{ written: unknown }>(
+      query,
+      {
+        key,
+        ...(expected === undefined ? {} : { expected }),
+        ...(next === undefined ? {} : { next }),
+      },
+      { op: 'set-record' },
+    );
+    const written = rows[0]?.written;
+    return typeof written === 'number' && written > 0;
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {

@@ -1,7 +1,8 @@
 import { metricFactory, testResets, type MetricCounter, type MetricHistogram } from '@leyyo/core';
 
 /** An operation of a graph connection that is measured. */
-export type GraphOperation = 'connect' | 'execute' | 'ping' | 'transaction';
+export type GraphOperation =
+  'connect' | 'execute' | 'ping' | 'transaction' | 'get-record' | 'set-record';
 
 /**
  * How an operation ended; `conflict` for a `GraphConflictError` or a `GraphConstraintError` (409),

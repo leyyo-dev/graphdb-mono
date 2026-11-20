@@ -143,6 +143,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   readonly name: string;
   /** The driver, e.g. `neo4j`. */
   readonly tech: string;
+  /** The client whose store of records is prepared. */
+  private _recordsReady: N | undefined;
   private readonly _graphdbSettings: GraphdbSettings<O, C>;
   private readonly _graphdbLibrary: unknown;
   private readonly _graphdbOwnHooks: HookSet<GraphdbHook> | undefined;
@@ -473,6 +475,93 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
+   * The value of a record: a small keyed text kept by the driver in the database itself (a
+   * `LeyyoRecord` node, a `leyyo_records` document), for leases and locks across processes
+   * (`@leyyo/graphdb-migrate`); `undefined` when there is none.
+   * @throws {DeveloperError} `leyyo.graphdb.invalid-record-key`,
+   * `leyyo.graphdb.no-compare-and-set` for a database that cannot write a record atomically.
+   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * mapped from the library's error.
+   */
+  getRecord(key: string): Promise<string | undefined> {
+    return this._measureOperation('get-record', async () => {
+      this._checkRecordKey(key);
+      const native = await this._recordNative('get-record');
+      try {
+        return await this.readRecord(native, key);
+      } catch (e) {
+        throw this.mapError(e, 'get-record');
+      }
+    });
+  }
+
+  /**
+   * Writes a record only while it holds `expected` (`undefined`: while it is missing), atomically:
+   * two processes that read the same value never both write. `next` `undefined` removes it. A
+   * conflict of the database (another writer at the same time) is `false`, as a value that
+   * differs is.
+   * @returns Whether it was written.
+   * @throws {DeveloperError} `leyyo.graphdb.invalid-record-key`, `leyyo.graphdb.no-compare-and-set`.
+   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * mapped from the library's error.
+   */
+  setRecordIf(
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    return this._measureOperation('set-record', async () => {
+      this._checkRecordKey(key);
+      const native = await this._recordNative('set-record');
+      try {
+        return await this.writeRecordIf(native, key, expected, next);
+      } catch (e) {
+        const error = this.mapError(e, 'set-record');
+        if (error instanceof GraphConflictError) {
+          // Another writer of the record at the same time: the value is not ours to write.
+          return false;
+        }
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * The open client, with the store of the records prepared once per client.
+   * @throws {GraphUnavailableError} when the connection is not open.
+   */
+  private async _recordNative(op: GraphOperation): Promise<N> {
+    const native = this._native;
+    if (native === undefined) {
+      throw new GraphUnavailableError({ database: this.name, op });
+    }
+    if (this._recordsReady !== native) {
+      try {
+        await this.prepareRecords?.(native);
+      } catch (e) {
+        throw this.mapError(e, op);
+      }
+      this._recordsReady = native;
+    }
+    return native;
+  }
+
+  /**
+   * A record key: letters, digits and `:._-`, at most 200 characters.
+   * @throws {DeveloperError} `leyyo.graphdb.invalid-record-key`.
+   */
+  private _checkRecordKey(key: string): void {
+    if (!/^[A-Za-z0-9:._-]{1,200}$/.test(key)) {
+      throw new DeveloperError('leyyo.graphdb.invalid-record-key', `Invalid record key: ${key}`, {
+        database: this.name,
+        key,
+        hint: 'A record key is kept as a property of a node or a document key in every database, so it is plain text: letters, digits and :._- only.',
+        fix: "Give a key such as 'lease:migrate' or 'history'.",
+      });
+    }
+  }
+
+  /**
    * Runs `work` in a transaction: its queries (`tx.execute`) are committed when it ends, rolled back
    * when it throws, which `transaction` throws again as it is. Measured as `transaction`; only the
    * database's own failures (begin, a query, commit) tell the state of an optional connection, never
@@ -616,6 +705,26 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /** Begins a transaction of the library; only a driver whose database has them gives it. */
   protected begin?(native: N, options: GraphTransactionOptions): Promise<GraphNativeTransaction>;
+
+  /**
+   * Prepares the store of the records once per client (a unique constraint, a collection, a
+   * schema); nothing where it needs none.
+   */
+  protected prepareRecords?(native: N): Promise<void>;
+  /** The value of a record; `undefined` when there is none. */
+  protected abstract readRecord(native: N, key: string): Promise<string | undefined>;
+  /**
+   * Writes (or with `next` `undefined` removes) a record only while it holds `expected`
+   * (`undefined`: while it is missing), atomically; a conflict of the database may be thrown (it is
+   * `false` then).
+   * @throws {DeveloperError} `leyyo.graphdb.no-compare-and-set` where the database cannot.
+   */
+  protected abstract writeRecordIf(
+    native: N,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean>;
 
   /** Runs one query: the work of `execute` and `ping`. */
   private async _runQuery<R>(

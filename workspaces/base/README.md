@@ -54,13 +54,14 @@ class FriendService {
 }
 ```
 
-| Member                                          | What it does                                                           |
-| ----------------------------------------------- | ---------------------------------------------------------------------- |
-| `execute(query, params?)`                       | one query in the database's own language, named parameters; `{ rows }` |
-| `ping()`                                        | a trivial query, the health check                                      |
-| `native`                                        | the library's client, for everything else                              |
-| `mapError(e, op?)`                              | turns an error of `native` into the classes below                      |
-| `graphs.get(name?)`, `graphs.get(Class, name?)` | the connection of a name, typed by its class                           |
+| Member                                               | What it does                                                                                             |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `execute(query, params?)`                            | one query in the database's own language, named parameters; `{ rows }`                                   |
+| `getRecord(key)`, `setRecordIf(key, expected, next)` | a small keyed text kept in the database, written atomically only while it holds `expected` (see Records) |
+| `ping()`                                             | a trivial query, the health check                                                                        |
+| `native`                                             | the library's client, for everything else                                                                |
+| `mapError(e, op?)`                                   | turns an error of `native` into the classes below                                                        |
+| `graphs.get(name?)`, `graphs.get(Class, name?)`      | the connection of a name, typed by its class                                                             |
 
 Errors: `GraphUnavailableError` (503: the server cannot be reached or the connection broke),
 `GraphTimeoutError` (504: one operation timed out), `GraphQuotaError` (429: the server throttled
@@ -85,6 +86,26 @@ work's error comes out as it is, a failure of the database mapped like the error
 Gremlin on a graph that has them (a session of its own); Dgraph, Neptune and a Gremlin graph
 without them (TinkerGraph) refuse with `leyyo.graphdb.no-transactions` (see `docs/design.md`
 section 7).
+
+## Records
+
+`getRecord(key)` and `setRecordIf(key, expected, next)` keep small texts by key in the database
+itself, for leases and locks across processes (the lease of `@leyyo/graphdb-migrate`): a write (or a
+removal, with `next` `undefined`) happens only while the record holds `expected` (`undefined`: while
+it is missing), atomically, so two processes that read the same value never both write. A conflict
+of the database is `false`, as a value that differs is.
+
+| Database                 | Where                                   | How                                                        |
+| ------------------------ | --------------------------------------- | ---------------------------------------------------------- |
+| Neo4j, Memgraph, Neptune | `(:LeyyoRecord {key, value})`           | a unique constraint; the node's write lock, then the check |
+| ArangoDB                 | collection `leyyo_records`, `_key`      | an insert; one `UPDATE` / `REMOVE` filtered on the value   |
+| ArcadeDB                 | type `LeyyoRecord`, unique index on key | an `INSERT`; `UPDATE` / `DELETE ... WHERE value = :v`      |
+| Dgraph                   | `@upsert` index on the key              | an upsert block with a conditional mutation                |
+| Gremlin                  | vertex `LeyyoRecord`                    | a transaction; refused without one (`no-compare-and-set`)  |
+| memory                   | in the process                          |                                                            |
+
+Keys are plain text: letters, digits and `:._-`, at most 200 characters
+(`leyyo.graphdb.invalid-record-key`).
 
 ## Hooks
 
@@ -251,7 +272,9 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.graphdb.attached`              | This graph setup is already attached; create a new one                              |
 | `leyyo.graphdb.duplicate-name`        | A graph connection of this name is already attached                                 |
 | `leyyo.graphdb.http.missing-provider` | The graph database speaks HTTP, but no provider of the http-client area is attached |
+| `leyyo.graphdb.invalid-record-key`    | A record key is plain text: letters, digits and `:._-`, at most 200 characters      |
 | `leyyo.graphdb.invalid-name`          | A graph connection name is kebab-case                                               |
+| `leyyo.graphdb.no-compare-and-set`    | The database cannot write a record atomically (Gremlin without transactions)        |
 | `leyyo.graphdb.missing-options`       | A graph setup needs .configure(...) before .attach()                                |
 | `leyyo.graphdb.not-found`             | No graph connection of this name                                                    |
 | `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                |

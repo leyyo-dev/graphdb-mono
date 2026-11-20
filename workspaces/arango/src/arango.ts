@@ -48,6 +48,15 @@ const ERROR_NUMS: Readonly<Record<number, GraphErrorClass>> = {
   1500: GraphTimeoutError, // query killed (max runtime)
 };
 
+/** The collection of the records (`getRecord`, `setRecordIf`). */
+const RECORDS = 'leyyo_records';
+
+/** The error number of a unique constraint violation (an insert of a key that exists). */
+const UNIQUE_VIOLATED = 1210;
+
+/** The error number of a duplicate collection name (another process created it first). */
+const DUPLICATE_NAME = 1207;
+
 /** HTTP statuses of a response without an error number of ArangoDB. */
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   401: GraphAuthenticationError,
@@ -150,6 +159,74 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
         await trx.abort();
       },
     };
+  }
+
+  /**
+   * The records live in the document collection `leyyo_records`, created when missing; a record
+   * is a document whose `_key` is the record key (the key pattern of the base, letters, digits
+   * and `:._-` up to 200 characters, is a valid `_key` as it is) and whose `value` is its value.
+   */
+  protected override async prepareRecords(native: Database): Promise<void> {
+    const collection = native.collection(RECORDS);
+    if (await collection.exists()) {
+      return;
+    }
+    try {
+      await native.createCollection(RECORDS);
+    } catch (e) {
+      // Another process created it at the same time.
+      if (!(isArangoError(e) && e.errorNum === DUPLICATE_NAME)) {
+        throw e;
+      }
+    }
+  }
+
+  protected async readRecord(native: Database, key: string): Promise<string | undefined> {
+    const rows = await this.run<string>(
+      native,
+      'FOR d IN @@c FILTER d._key == @key RETURN d.value',
+      { '@c': RECORDS, key },
+    );
+    return rows[0];
+  }
+
+  /**
+   * A missing record is written by an insert (a unique-key violation means another writer took
+   * it); a held one is updated or removed by one AQL statement filtered on its value, which is
+   * atomic for one document (a write-write conflict, 1200, is `GraphConflictError`: `false`).
+   */
+  protected async writeRecordIf(
+    native: Database,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (expected === undefined) {
+      if (next === undefined) {
+        // Removing a missing record: done only while it is still missing.
+        return (await this.readRecord(native, key)) === undefined;
+      }
+      try {
+        await this.run(native, 'INSERT { _key: @key, value: @next } INTO @@c', {
+          '@c': RECORDS,
+          key,
+          next,
+        });
+        return true;
+      } catch (e) {
+        if (isArangoError(e) && e.errorNum === UNIQUE_VIOLATED) {
+          return false;
+        }
+        throw e;
+      }
+    }
+    const write = next === undefined ? 'REMOVE d IN @@c' : 'UPDATE d WITH { value: @next } IN @@c';
+    const rows = await this.run<number>(
+      native,
+      `FOR d IN @@c FILTER d._key == @key AND d.value == @expected ${write} RETURN 1`,
+      { '@c': RECORDS, key, expected, ...(next === undefined ? {} : { next }) },
+    );
+    return rows.length === 1;
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {

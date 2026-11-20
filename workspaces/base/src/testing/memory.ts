@@ -495,7 +495,42 @@ export class GraphdbMemory extends GraphdbBase<MemoryGraph, GraphdbMemoryOptions
     );
   }
 
+  protected readRecord(graph: MemoryGraph, key: string): Promise<string | undefined> {
+    return Promise.resolve(this._recordsOf(graph).get(key));
+  }
+
+  protected writeRecordIf(
+    graph: MemoryGraph,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    const records = this._recordsOf(graph);
+    if (records.get(key) !== expected) {
+      return Promise.resolve(false);
+    }
+    if (next === undefined) {
+      records.delete(key);
+    } else {
+      records.set(key, next);
+    }
+    return Promise.resolve(true);
+  }
+
   protected errorClassOf(): GraphErrorClass | undefined {
     return undefined;
   }
+
+  /** The records of a graph, kept beside its nodes. */
+  private _recordsOf(graph: MemoryGraph): Map<string, string> {
+    let records = MEMORY_RECORDS.get(graph);
+    if (records === undefined) {
+      records = new Map();
+      MEMORY_RECORDS.set(graph, records);
+    }
+    return records;
+  }
 }
+
+/** The records of each memory graph (`getRecord`, `setRecordIf`). */
+const MEMORY_RECORDS = new WeakMap<MemoryGraph, Map<string, string>>();

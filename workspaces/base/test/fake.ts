@@ -88,6 +88,37 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
     return Promise.resolve();
   }
 
+  /** The records, by key; a record whose value is an Error makes the next write throw it. */
+  readonly records = new Map<string, string>();
+  /** When set, the next write of a record fails with it. */
+  failRecord: Error | undefined;
+
+  protected readRecord(_native: FakeClient, key: string): Promise<string | undefined> {
+    return Promise.resolve(this.records.get(key));
+  }
+
+  protected writeRecordIf(
+    _native: FakeClient,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    const failure = this.failRecord;
+    this.failRecord = undefined;
+    if (failure !== undefined) {
+      return Promise.reject(failure);
+    }
+    if (this.records.get(key) !== expected) {
+      return Promise.resolve(false);
+    }
+    if (next === undefined) {
+      this.records.delete(key);
+    } else {
+      this.records.set(key, next);
+    }
+    return Promise.resolve(true);
+  }
+
   protected run<R>(native: FakeClient, query: string, params?: GraphParams): Promise<R[]> {
     native.calls.push(params === undefined ? { query } : { query, params });
     const next = native.next;

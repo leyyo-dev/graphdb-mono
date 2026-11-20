@@ -53,6 +53,17 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
   504: GraphTimeoutError,
 };
 
+/** The document type of the records (`getRecord`, `setRecordIf`). */
+const RECORD_TYPE = 'LeyyoRecord';
+
+/** The schema of the records, each part created when missing. */
+const RECORD_SCHEMA: readonly string[] = [
+  `CREATE DOCUMENT TYPE ${RECORD_TYPE} IF NOT EXISTS`,
+  `CREATE PROPERTY ${RECORD_TYPE}.key IF NOT EXISTS STRING`,
+  `CREATE PROPERTY ${RECORD_TYPE}.value IF NOT EXISTS STRING`,
+  `CREATE INDEX IF NOT EXISTS ON ${RECORD_TYPE} (key) UNIQUE`,
+];
+
 /** The ping of each language. */
 const PINGS: Readonly<Partial<Record<ArcadeLanguage, string>>> = {
   cypher: 'RETURN 1',
@@ -130,6 +141,69 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
 
   protected run<R>(native: ArcadeClient, query: string, params?: GraphParams): Promise<R[]> {
     return native.command<R>(query, params, { op: 'execute' });
+  }
+
+  /**
+   * The document type `LeyyoRecord` of the records, with a UNIQUE index on `key`, created when
+   * missing.
+   */
+  protected override async prepareRecords(native: ArcadeClient): Promise<void> {
+    for (const command of RECORD_SCHEMA) {
+      await native.command(command, undefined, { language: 'sql', op: 'set-record' });
+    }
+  }
+
+  protected async readRecord(native: ArcadeClient, key: string): Promise<string | undefined> {
+    const rows = await native.query<{ value?: unknown }>(
+      `SELECT value FROM ${RECORD_TYPE} WHERE key = :key`,
+      { key },
+      { language: 'sql', op: 'get-record' },
+    );
+    const value = rows[0]?.value;
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  /**
+   * One SQL command, which ArcadeDB runs in a transaction of its own: an INSERT that the UNIQUE
+   * index refuses for a taken key, or an UPDATE / DELETE that matches the expected value. Two
+   * writers of the same record at once meet ArcadeDB's MVCC (`ConcurrentModificationException`,
+   * a `GraphConflictError`), which the base turns into `false`.
+   */
+  protected async writeRecordIf(
+    native: ArcadeClient,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    const options = { language: 'sql', op: 'set-record' } as const;
+    if (expected === undefined) {
+      if (next === undefined) {
+        // Removing a missing record: written when it is still missing.
+        return (await this.readRecord(native, key)) === undefined;
+      }
+      try {
+        await native.command(
+          `INSERT INTO ${RECORD_TYPE} SET key = :key, value = :next`,
+          { key, next },
+          options,
+        );
+        return true;
+      } catch (e) {
+        if (e instanceof GraphConstraintError) {
+          // The key is taken: the record is not missing.
+          return false;
+        }
+        throw e;
+      }
+    }
+    const rows = await native.command<{ count?: unknown }>(
+      next === undefined
+        ? `DELETE FROM ${RECORD_TYPE} WHERE key = :key AND value = :expected`
+        : `UPDATE ${RECORD_TYPE} SET value = :next WHERE key = :key AND value = :expected`,
+      next === undefined ? { key, expected } : { key, expected, next },
+      options,
+    );
+    return Number(rows[0]?.count ?? 0) > 0;
   }
 
   /** A transaction of a session of the HTTP API (`/begin`, `/commit`, `/rollback`). */

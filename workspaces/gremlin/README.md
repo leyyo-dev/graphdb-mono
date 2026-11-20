@@ -69,6 +69,17 @@ with `graph.features().graph().supportsTransactions()`) it refuses with
 `leyyo.graphdb.no-transactions`. A network failure of that question fails the transaction and is
 asked again next time; only an answer is kept.
 
+`getRecord(key)` and `setRecordIf(key, expected, next)` keep each record as a `LeyyoRecord` vertex
+(`key`, `value`). `setRecordIf` reads, compares and writes in one transaction of a session, after
+it changed a guard vertex (`LeyyoRecord` with the key `#guard`, added once per connection): a graph
+finds the conflict of two transactions that change one vertex, never of two that each add one, so
+two writers of a missing record meet on the guard; the one whose commit fails gets `false`. It is
+atomic as far as the graph finds such conflicts: TinkerTransactionGraph does (tested with many
+writers at once); JanusGraph on an eventually consistent storage does only where its schema locks
+the properties (`ConsistencyModifier.LOCK`). On a graph without transactions (the plain
+TinkerGraph, JanusGraph without them) `setRecordIf` refuses with
+`leyyo.graphdb.no-compare-and-set`; `getRecord` still reads.
+
 `GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS` (`requestTimeoutMs`, 60000 by default, `0` for no limit) bounds
 every request: a query, the ping, the open (the WebSocket handshake and the first ping), the
 transactions question, a commit or a rollback. gremlin has no ping of its own and fails its

@@ -91,6 +91,28 @@ const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
   ],
 ];
 
+/** The label of the vertices of the records (`getRecord`, `setRecordIf`). */
+const RECORD_LABEL = 'LeyyoRecord';
+
+/**
+ * The key of the guard: a `LeyyoRecord` vertex that every write of a record changes first, in its
+ * transaction. A graph finds the conflict of two transactions that change one element, never of
+ * two that each add a vertex (TinkerTransactionGraph adds both), so two writers of a missing record
+ * always meet on the guard. `#` is no letter of a record key, so it never names a record.
+ */
+const RECORD_GUARD_KEY = '#guard';
+
+/** Adds the guard when the graph has none; two processes at once may add two, which is fine. */
+const RECORD_GUARD_SCRIPT = `g.V().has('${RECORD_LABEL}', 'key', gk).fold().coalesce(unfold(), addV('${RECORD_LABEL}').property('key', gk)).count()`;
+
+/**
+ * Changes every guard, then reads the record; each script goes on from here and gives `true` when
+ * it wrote. No row at all: there is no guard. The read is a `map`, never a `fold` after the
+ * filter: a `fold` gives an empty list also when no guard passed, and the write would go on
+ * without one.
+ */
+const RECORD_GUARD_THEN_READ = `g.V().has('${RECORD_LABEL}', 'key', gk).property(single, 'stamp', st).fold().where(unfold()).map(V().has('${RECORD_LABEL}', 'key', k).fold())`;
+
 /** What the request timeout leaves over `queryTimeoutMs`, for the answer to travel back. */
 const QUERY_TIMEOUT_GRACE_MS = 5000;
 
@@ -316,6 +338,107 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
       commit: () => end('g.tx().commit()'),
       rollback: () => end('g.tx().rollback()'),
     };
+  }
+
+  /**
+   * Adds the guard of the records (`RECORD_GUARD_KEY`) on a graph with transactions; nothing on
+   * one without, where only `readRecord` works.
+   */
+  protected override async prepareRecords(native: GremlinClient): Promise<void> {
+    if (await this._transactional(native)) {
+      await this.run(native, RECORD_GUARD_SCRIPT, { gk: RECORD_GUARD_KEY });
+    }
+  }
+
+  protected async readRecord(native: GremlinClient, key: string): Promise<string | undefined> {
+    const [value] = await this.run<string>(
+      native,
+      `g.V().has('${RECORD_LABEL}', 'key', k).values('value').limit(1)`,
+      { k: key },
+    );
+    return value;
+  }
+
+  /**
+   * Reads, compares and writes the record in one transaction of a session (`begin`), after it
+   * changed the guard: of two writers at once the graph commits one and fails the other with a
+   * conflict (`false`). A graph without transactions cannot, and refuses. Atomic only as far as
+   * the graph finds the conflict of two transactions that change one vertex: TinkerTransactionGraph
+   * does (tested); JanusGraph on an eventually consistent storage does only where its schema locks
+   * the `stamp` and `value` properties (`ConsistencyModifier.LOCK`), else it commits both.
+   * @throws {DeveloperError} `leyyo.graphdb.no-compare-and-set` on a graph without transactions.
+   */
+  protected async writeRecordIf(
+    native: GremlinClient,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (!(await this._transactional(native))) {
+      throw new DeveloperError(
+        'leyyo.graphdb.no-compare-and-set',
+        `The graph of ${this.name} (gremlin) cannot write a record atomically`,
+        {
+          database: this.name,
+          tech: this.tech,
+          key,
+          hint: 'setRecordIf reads, compares and writes in one transaction; a graph without transactions (the plain TinkerGraph, JanusGraph without them) could let two processes take the same lease. getRecord still works.',
+          fix: 'Serve a graph with transactions (JanusGraph with them, Neptune, TinkerTransactionGraph of conf/gremlin-server-transaction.yaml), or keep the leases in another database.',
+        },
+      );
+    }
+    const script = this._recordScriptOf(expected, next);
+    const params: GraphParams = {
+      gk: RECORD_GUARD_KEY,
+      k: key,
+      ...(expected === undefined ? {} : { e: expected }),
+      ...(next === undefined ? {} : { v: next }),
+    };
+    const written = await this._writeRecordOnce(native, script, params);
+    if (written !== undefined) {
+      return written;
+    }
+    // The guard was removed since the records were prepared: added again, and the write once more.
+    await this.run(native, RECORD_GUARD_SCRIPT, { gk: RECORD_GUARD_KEY });
+    return (await this._writeRecordOnce(native, script, params)) ?? false;
+  }
+
+  /** The script of `writeRecordIf` for one kind of write; it gives `true` when it wrote. */
+  private _recordScriptOf(expected: string | undefined, next: string | undefined): string {
+    if (expected === undefined) {
+      return next === undefined
+        ? `${RECORD_GUARD_THEN_READ}.coalesce(unfold().constant(false), constant(true))`
+        : `${RECORD_GUARD_THEN_READ}.coalesce(unfold().constant(false), addV('${RECORD_LABEL}').property('key', k).property('value', v).constant(true))`;
+    }
+    return next === undefined
+      ? `${RECORD_GUARD_THEN_READ}.coalesce(unfold().has('value', e).sideEffect(drop()).constant(true), constant(false))`
+      : `${RECORD_GUARD_THEN_READ}.coalesce(unfold().has('value', e).property(single, 'value', v).constant(true), constant(false))`;
+  }
+
+  /**
+   * One transaction of `writeRecordIf`: committed when the script wrote, rolled back otherwise.
+   * @returns Whether it wrote; `undefined` when the graph has no guard.
+   */
+  private async _writeRecordOnce(
+    native: GremlinClient,
+    script: string,
+    params: GraphParams,
+  ): Promise<boolean | undefined> {
+    const tx = await this.begin(native);
+    let rows: unknown[];
+    try {
+      rows = await tx.run<unknown>(script, { ...params, st: randomUUID() });
+    } catch (e) {
+      await tx.rollback().catch(() => undefined);
+      throw e;
+    }
+    if (rows[0] === true) {
+      // A conflict with another writer fails the commit (GraphConflictError, so false).
+      await tx.commit();
+      return true;
+    }
+    await tx.rollback();
+    return rows.length === 0 ? undefined : false;
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {

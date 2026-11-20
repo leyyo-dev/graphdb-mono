@@ -5,8 +5,11 @@ import {
   GraphTimeoutError,
   type GraphErrorClass,
 } from '@leyyo/graphdb';
-import { GraphdbNeo4j, GraphdbNeo4jSetup } from '@leyyo/graphdb-neo4j';
+import { GraphdbNeo4j, GraphdbNeo4jSetup, type neo4j } from '@leyyo/graphdb-neo4j';
 import { GraphdbMemgraphConfig } from './config/memgraph.config.ts';
+
+/** The driver of neo4j-driver, the `native` of the connection. */
+type Driver = ReturnType<typeof neo4j.driver>;
 
 /** Messages of Memgraph, which gives most of its errors one code. */
 const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
@@ -29,6 +32,22 @@ export class GraphdbMemgraph extends GraphdbNeo4j {
       (settings, n, library, hooks) => new GraphdbMemgraph('memgraph', n, settings, library, hooks),
       GraphdbMemgraphConfig,
     );
+  }
+
+  /**
+   * The unique constraint on the key of the records, in Memgraph's syntax; one that exists already
+   * is fine. Under Memgraph's snapshot isolation a second writer of the same record at the same
+   * time fails (a serialization error, `false`), as a second taker of a missing key does at commit
+   * (the constraint, `false`).
+   */
+  protected override async prepareRecords(native: Driver): Promise<void> {
+    try {
+      await this.run(native, 'CREATE CONSTRAINT ON (r:LeyyoRecord) ASSERT r.key IS UNIQUE');
+    } catch (e) {
+      if (!(e instanceof Error && /already exists/i.test(e.message))) {
+        throw e;
+      }
+    }
   }
 
   protected override errorClassOf(e: unknown): GraphErrorClass | undefined {

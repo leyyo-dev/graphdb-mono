@@ -28,6 +28,10 @@ const env = testTool.envOf('GRAPHDB_GREMLIN');
 const url = env['url'];
 const server = { ...env, url: url ?? '' };
 
+/** Why the plain TinkerGraph skips the writes of the records. */
+const NO_COMPARE_AND_SET =
+  'TinkerGraph has no transactions, so setRecordIf cannot write atomically and refuses (leyyo.graphdb.no-compare-and-set; [2.7.1])';
+
 /** A vertex id of the scope: TinkerGraph refuses a second vertex of the same id. */
 const vertexId = (scope: string, id: number): number =>
   (Number(scope.split('x')[1] ?? '0') % 1_000_000) * 1000 + id;
@@ -67,6 +71,36 @@ describe.skipIf(url === undefined)('[2] Gremlin server', () => {
       // TinkerGraph (my-gremlin) has no transactions: transaction refuses with a developer error.
       transaction: false,
     },
+    gaps: {
+      '6.1': NO_COMPARE_AND_SET,
+      '6.2': NO_COMPARE_AND_SET,
+      '6.3': NO_COMPARE_AND_SET,
+      '6.4': NO_COMPARE_AND_SET,
+    },
+  });
+
+  describe('[2.7] records without transactions', () => {
+    test('[2.7.1] setRecordIf is a developer error and writes nothing; getRecord still reads', async () => {
+      const db = GraphdbGremlin.create(`records-2-${String(Date.now())}`)
+        .configure(server)
+        .attach();
+      await db.connect();
+      try {
+        const key = `records:${String(Date.now())}`;
+        assert.equal(await db.getRecord(key), undefined);
+        assert.equal(
+          await testTool.rejectionCodeOf(db.setRecordIf(key, undefined, 'pod-a')),
+          'leyyo.graphdb.no-compare-and-set',
+        );
+        const { rows } = await db.execute<number>(
+          "g.V().has('LeyyoRecord', 'key', within(k, '#guard')).count()",
+          { k: key },
+        );
+        assert.equal(Number(rows[0]), 0);
+      } finally {
+        await db.close();
+      }
+    });
   });
 });
 
@@ -108,6 +142,31 @@ describe.skipIf(txEnv['url'] === undefined)('[4] Gremlin server with transaction
       hasConstraints: true,
       transaction: () => ({}),
     },
+  });
+
+  describe('[4.7] records with transactions', () => {
+    test('[4.7.1] a guard removed from the graph is added again by the next write', async () => {
+      const db = GraphdbGremlin.create(`records-4-${String(Date.now())}`)
+        .configure(txServer)
+        .attach();
+      await db.connect();
+      const guards = async (): Promise<number> =>
+        Number(
+          (await db.execute<number>("g.V().has('LeyyoRecord', 'key', '#guard').count()")).rows[0],
+        );
+      try {
+        const key = `records:${String(Date.now())}`;
+        assert.equal(await db.setRecordIf(key, undefined, 'pod-a'), true);
+        await db.execute("g.V().has('LeyyoRecord', 'key', '#guard').drop()");
+        assert.equal(await guards(), 0);
+        assert.equal(await db.setRecordIf(key, 'pod-a', 'pod-b'), true);
+        assert.equal(await guards(), 1);
+        assert.equal(await db.getRecord(key), 'pod-b');
+        assert.equal(await db.setRecordIf(key, 'pod-b', undefined), true);
+      } finally {
+        await db.close();
+      }
+    });
   });
 });
 

@@ -33,6 +33,17 @@ const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
 };
 
 const DECODER = new TextDecoder();
+const ENCODER = new TextEncoder();
+
+/** The variables of a `Request`: the one method of its protobuf map that is used. */
+interface VarsRequest {
+  getVarsMap(): { set(key: string, value: string): unknown };
+}
+
+/** The predicate of a record's key (`getRecord`, `setRecordIf`). */
+const RECORD_KEY = 'leyyo.record.key';
+/** The predicate of a record's value. */
+const RECORD_VALUE = 'leyyo.record.value';
 
 /** The gRPC status UNKNOWN, which Dgraph gives most of its errors. */
 const UNKNOWN: number = dgraph.grpc.status.UNKNOWN;
@@ -112,6 +123,85 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
       .newTxn({ readOnly: true })
       .queryWithVars(query, vars, undefined, this._callOptions());
     return [this._jsonOf(response.getJson_asU8()) as R];
+  }
+
+  /**
+   * The predicates of the records: the key with an exact index and `@upsert`, so two writers that
+   * look up the same key in one moment conflict and one of them is aborted.
+   */
+  protected override async prepareRecords(native: DgraphClient): Promise<void> {
+    const op = new dgraph.Operation();
+    op.setSchema(`${RECORD_KEY}: string @index(exact) @upsert .\n${RECORD_VALUE}: string .`);
+    await native.alter(op);
+  }
+
+  protected async readRecord(native: DgraphClient, key: string): Promise<string | undefined> {
+    const response = await native
+      .newTxn({ readOnly: true })
+      .queryWithVars(
+        `query q($key: string) { q(func: eq(${RECORD_KEY}, $key), first: 1) { v: ${RECORD_VALUE} } }`,
+        { $key: key },
+        undefined,
+        this._callOptions(),
+      );
+    const json = this._jsonOf(response.getJson_asU8()) as { q?: { v?: unknown }[] };
+    const value = json.q?.[0]?.v;
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  /**
+   * One upsert block, committed at once: a query finds the node of the key (with `expected`, only
+   * while it holds that value) and a conditional mutation writes or removes it. The block `q`
+   * gives the nodes the query found, so whether the condition held is read from the answer. A
+   * writer at the same time conflicts on the `@upsert` index or on the value and is aborted.
+   */
+  protected async writeRecordIf(
+    native: DgraphClient,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (expected === undefined && next === undefined) {
+      // Removing a missing record: nothing to write, only to check.
+      return (await this.readRecord(native, key)) === undefined;
+    }
+    const request = new dgraph.Request();
+    // The map's type comes from google-protobuf, which the lint's type service does not resolve.
+    const vars = (request as unknown as VarsRequest).getVarsMap();
+    vars.set('$key', key);
+    const mutation = new dgraph.Mutation();
+    if (expected === undefined) {
+      request.setQuery(
+        `query q($key: string) { r as var(func: eq(${RECORD_KEY}, $key)) q(func: uid(r)) { uid } }`,
+      );
+      mutation.setCond('@if(eq(len(r), 0))');
+      mutation.setSetJson(
+        this._bytesOf({ uid: '_:record', [RECORD_KEY]: key, [RECORD_VALUE]: next }),
+      );
+    } else {
+      vars.set('$expected', expected);
+      request.setQuery(
+        `query q($key: string, $expected: string) { r as var(func: eq(${RECORD_KEY}, $key)) @filter(eq(${RECORD_VALUE}, $expected)) q(func: uid(r)) { uid } }`,
+      );
+      mutation.setCond('@if(eq(len(r), 1))');
+      if (next === undefined) {
+        mutation.setDeleteJson(
+          this._bytesOf({ uid: 'uid(r)', [RECORD_KEY]: null, [RECORD_VALUE]: null }),
+        );
+      } else {
+        mutation.setSetJson(this._bytesOf({ uid: 'uid(r)', [RECORD_VALUE]: next }));
+      }
+    }
+    request.setMutationsList([mutation]);
+    request.setCommitNow(true);
+    const response = await native.newTxn().doRequest(request, undefined, this._callOptions());
+    const found = (this._jsonOf(response.getJson_asU8()) as { q?: unknown[] }).q?.length ?? 0;
+    return expected === undefined ? found === 0 : found === 1;
+  }
+
+  /** The JSON of a mutation as bytes; dgraph-js reads a string as base64. */
+  private _bytesOf(value: Readonly<Record<string, unknown>>): Uint8Array {
+    return ENCODER.encode(JSON.stringify(value));
   }
 
   /**

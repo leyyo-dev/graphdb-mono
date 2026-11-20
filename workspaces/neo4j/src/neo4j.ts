@@ -80,6 +80,32 @@ const PREFIXES: readonly (readonly [string, GraphErrorClass])[] = [
 ];
 
 /**
+ * The queries of the records (`getRecord`, `setRecordIf`): a `(:LeyyoRecord {key, value})` node per
+ * key, unique by `key`. A change of a record takes the node's write lock first (`SET r._lock`,
+ * Neo4j's documented pattern) and only then reads `value`, so two queries that run at the same
+ * time never both pass the check: the second waits for the first and reads what it wrote.
+ */
+const RECORD_QUERIES = {
+  constraint:
+    'CREATE CONSTRAINT leyyo_record_key IF NOT EXISTS FOR (r:LeyyoRecord) REQUIRE r.key IS UNIQUE',
+  read: 'MATCH (r:LeyyoRecord {key: $key}) RETURN r.value AS value',
+  // A second taker of a missing key fails on the unique constraint (`false`).
+  create: 'CREATE (r:LeyyoRecord {key: $key, value: $next}) RETURN 1 AS written',
+  update:
+    'MATCH (r:LeyyoRecord {key: $key}) SET r._lock = true REMOVE r._lock ' +
+    'WITH r WHERE r.value = $expected SET r.value = $next RETURN count(r) AS written',
+  remove:
+    'MATCH (r:LeyyoRecord {key: $key}) SET r._lock = true REMOVE r._lock ' +
+    'WITH r WHERE r.value = $expected DELETE r RETURN count(*) AS written',
+} as const;
+
+/** A row of a record query that writes. */
+interface RecordWritten {
+  /** How many records were written: 0 or 1. */
+  readonly written: number;
+}
+
+/**
  * A Neo4j database through neo4j-driver:
  * `GraphdbNeo4j.create('main').configure({ url: 'neo4j://db:7687', user, password }).attach()`.
  * Queries are Cypher with `$name` parameters, each run as an auto-commit query; every row is a
@@ -288,6 +314,63 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
       return;
     }
     await session.close();
+  }
+
+  /** The unique constraint on the key of the records. */
+  protected override async prepareRecords(native: Driver): Promise<void> {
+    await this.run(native, RECORD_QUERIES.constraint);
+  }
+
+  protected async readRecord(native: Driver, key: string): Promise<string | undefined> {
+    const rows = await this.run<{ value: unknown }>(native, RECORD_QUERIES.read, { key });
+    const value = rows[0]?.value;
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  /**
+   * A missing record is written with a `CREATE` that the unique constraint stops for a second
+   * taker; a present one is changed or deleted under its write lock (`RECORD_QUERIES`).
+   */
+  protected async writeRecordIf(
+    native: Driver,
+    key: string,
+    expected: string | undefined,
+    next: string | undefined,
+  ): Promise<boolean> {
+    if (expected === undefined && next === undefined) {
+      // Removing a missing record: nothing to write, true while it is still missing.
+      return (await this.readRecord(native, key)) === undefined;
+    }
+    const query =
+      expected === undefined
+        ? RECORD_QUERIES.create
+        : next === undefined
+          ? RECORD_QUERIES.remove
+          : RECORD_QUERIES.update;
+    try {
+      const rows = await this.run<RecordWritten>(native, query, {
+        key,
+        ...(expected === undefined ? {} : { expected }),
+        ...(next === undefined ? {} : { next }),
+      });
+      return (rows[0]?.written ?? 0) > 0;
+    } catch (e) {
+      if (this.isRecordTaken(e)) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Whether a failed record query means another writer was first: the unique constraint stopped a
+   * second `CREATE`, or the node was deleted by the writer whose lock it waited for.
+   */
+  protected isRecordTaken(e: unknown): boolean {
+    return (
+      this.errorClassOf(e) === GraphConstraintError ||
+      this.codeOf(e) === 'Neo.ClientError.Statement.EntityNotFound'
+    );
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {

@@ -261,6 +261,44 @@ of the graph holds it all in memory.
 **Planned.** Answers as a stream, on each library's own streaming (Neo4j `session.run`, ArangoDB
 cursor batches, Gremlin `client.stream`).
 
+## Locks across processes in the graph: `getRecord` and `setRecordIf` (2026-11-20)
+
+**Situation.** Velo's recommendation graph recomputes "bought together" edges every night in one
+of its pods, and its migrations run in one pod at start. The lock must live in the graph database
+the service already has, whichever it is.
+
+**In NestJS.** Nothing of its own: a Redis lock beside the database, or a hand-written query per
+database that is easy to get wrong under concurrency (a `MATCH ... SET` without a lock in Neo4j
+loses updates).
+
+**What Leyyo offers.** `getRecord(key)` and `setRecordIf(key, expected, next)` on every graph
+connection: a small keyed text written only while it holds the expected value, atomically, in each
+database's own way (a unique constraint and the node's write lock in Cypher, a single-document
+update in AQL, an upsert block in Dgraph, `UPDATE ... WHERE` in ArcadeDB, a transaction in Gremlin).
+
+**What it brings.** One lock for seven databases, tested by one shared suite against their servers;
+the lease of `@leyyo/graphdb-migrate` is built on it. A Gremlin Server without transactions refuses
+it plainly (`leyyo.graphdb.no-compare-and-set`) instead of pretending.
+
+## Migrations and seeds of a graph database: `@leyyo/graphdb-migrate` (2026-11-20)
+
+**Situation.** The catalog graph needs a unique constraint on brands, an index on product names and
+demo data in the test environment, shipped with the code and run once.
+
+**In NestJS.** neo4j-migrations (Java) or hand-written startup scripts; nothing for ArangoDB,
+Dgraph or Gremlin.
+
+**What Leyyo offers.** `graphdbMigrations.define(...)` and files in the database's own language
+(`.cypher`, `.aql`, ArcadeDB `.sql`, `.dql`, `.gremlin`, checksummed), the history and the lease in
+records, `leyyo migrate graphdb --neo4j`, `GRAPHDB_MIGRATE_ON_START` (`leyyo start --migrate`).
+
+**What it brings.** The rules of the SQL, document and wide column migrations, one engine
+(`@leyyo/migrate`); constraints and indexes shipped with the code on seven databases.
+
+**Why it is shaped this way.** Files in each database's own language (the user, 2026-11-20): a
+common format would be a language of its own. The lease needed an atomic write the base did not
+have, so every driver got one in its own language.
+
 ## At parity with NestJS
 
 - **The library's own client.** `native` gives the driver of the library (neo4j-driver's

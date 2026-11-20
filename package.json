@@ -29,7 +29,8 @@
     "workspaces/arango",
     "workspaces/arcade",
     "workspaces/neptune",
-    "workspaces/gremlin"
+    "workspaces/gremlin",
+    "workspaces/migrate"
   ],
   "engines": {
     "node": ">=26"

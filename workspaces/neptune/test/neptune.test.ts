@@ -264,9 +264,161 @@ describe('[3.2] config', () => {
   });
 });
 
+describe('[3.3] records against a fake server', () => {
+  // Not run against a real Neptune: the fake answers the record queries as Neptune would, one
+  // request at a time, and with ConcurrentModificationException when `conflicts` asks for it.
+  let fake: TestHttpServer;
+  const records = new Map<string, string>();
+  /** How many of the next writing requests fail as a concurrent change of Neptune. */
+  let conflicts = 0;
+
+  beforeEach(async () => {
+    records.clear();
+    conflicts = 0;
+    fake = await vitestKit.httpServer((request) =>
+      fakeNeptune(request.text, records, () => {
+        if (conflicts === 0) {
+          return false;
+        }
+        conflicts--;
+        return true;
+      }),
+    );
+  });
+
+  afterEach(() => {
+    graphs.$testReset();
+  });
+
+  const attach = async () => {
+    const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
+    await db.connect();
+    return db;
+  };
+
+  test('[3.3.1] a missing record is written once; a second taker is refused', async () => {
+    const db = await attach();
+    assert.equal(await db.getRecord('lease-1'), undefined);
+    assert.equal(await db.setRecordIf('lease-1', undefined, 'pod-a'), true);
+    assert.equal(await db.setRecordIf('lease-1', undefined, 'pod-b'), false);
+    assert.equal(await db.getRecord('lease-1'), 'pod-a');
+    assert.equal(await db.setRecordIf('lease-1', 'pod-a', undefined), true);
+    assert.equal(records.size, 0);
+  });
+
+  test('[3.3.2] a record is written from the value read; a stale value is refused', async () => {
+    const db = await attach();
+    await db.setRecordIf('lease-2', undefined, 'pod-a|100');
+    assert.equal(await db.setRecordIf('lease-2', 'pod-a|100', 'pod-b|200'), true);
+    assert.equal(await db.setRecordIf('lease-2', 'pod-a|100', 'pod-c|300'), false);
+    assert.equal(await db.getRecord('lease-2'), 'pod-b|200');
+  });
+
+  test('[3.3.3] a record is removed only while it holds the value', async () => {
+    const db = await attach();
+    await db.setRecordIf('lease-3', undefined, 'pod-a');
+    assert.equal(await db.setRecordIf('lease-3', 'pod-b', undefined), false);
+    assert.equal(await db.setRecordIf('lease-3', 'pod-a', undefined), true);
+    assert.equal(await db.getRecord('lease-3'), undefined);
+    assert.equal(await db.setRecordIf('lease-3', 'pod-a', undefined), false);
+  });
+
+  test('[3.3.4] of many takers at once, one wins', async () => {
+    const db = await attach();
+    const won = await Promise.all(
+      ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((pod) => db.setRecordIf('lease-4', undefined, pod)),
+    );
+    assert.equal(won.filter((w) => w).length, 1);
+  });
+
+  test('[3.3.5] a ConcurrentModificationException is false, not an error', async () => {
+    const db = await attach();
+    await db.setRecordIf('lease-5', undefined, 'pod-a');
+    conflicts = 1;
+    assert.equal(await db.setRecordIf('lease-5', 'pod-a', 'pod-b'), false);
+    assert.equal(await db.getRecord('lease-5'), 'pod-a');
+  });
+
+  test('[3.3.6] each write is one request that checks and writes', async () => {
+    const db = await attach();
+    const before = fake.requests.length;
+    await db.setRecordIf('lease-6', undefined, 'pod-a');
+    await db.setRecordIf('lease-6', 'pod-a', 'pod-b');
+    await db.setRecordIf('lease-6', 'pod-b', undefined);
+    assert.equal(fake.requests.length - before, 3);
+    const parameters = fake.requests
+      .slice(before)
+      .map((r) => JSON.parse(new URLSearchParams(r.text).get('parameters') ?? '{}') as unknown);
+    testMatch.same(parameters, [
+      { key: 'lease-6', next: 'pod-a' },
+      { key: 'lease-6', expected: 'pod-a', next: 'pod-b' },
+      { key: 'lease-6', expected: 'pod-b' },
+    ]);
+  });
+});
+
 /** Starts a JSON answer and breaks the connection while its body is sent. */
 function breakBody(response: ServerResponse): void {
   response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
   response.write('{"results":');
   setImmediate(() => response.destroy());
+}
+
+/** The parameters of a record query. */
+interface RecordParams {
+  readonly key: string;
+  readonly expected?: string;
+  readonly next?: string;
+}
+
+/**
+ * Answers a request of the fake Neptune: `RETURN 1` and the record queries of `GraphdbNeptune`, on
+ * `records`, as Neptune would; a write fails as a concurrent change when `isConflict` says so.
+ */
+function fakeNeptune(
+  body: string,
+  records: Map<string, string>,
+  isConflict: () => boolean,
+): { status: number; body: unknown } {
+  const form = new URLSearchParams(body);
+  const query = form.get('query') ?? '';
+  const { key, expected, next } = JSON.parse(form.get('parameters') ?? '{}') as RecordParams;
+  const written = (isWritten: boolean) => ({
+    status: 200,
+    body: { results: [{ written: isWritten ? 1 : 0 }] },
+  });
+  if (/^MATCH \(r:LeyyoRecord \{key: \$key\}\) RETURN r\.value AS value$/.test(query)) {
+    const value = records.get(key);
+    return { status: 200, body: { results: value === undefined ? [] : [{ value }] } };
+  }
+  if (!query.includes('LeyyoRecord')) {
+    return { status: 200, body: { results: [{ 1: 1 }] } };
+  }
+  if (isConflict()) {
+    return {
+      status: 500,
+      body: { code: 'ConcurrentModificationException', detailedMessage: 'Operation failed' },
+    };
+  }
+  if (/^OPTIONAL MATCH .* WHERE e IS NULL CREATE /.test(query)) {
+    if (records.has(key) || next === undefined) {
+      return written(false);
+    }
+    records.set(key, next);
+    return written(true);
+  }
+  const isHeld = records.get(key) === expected;
+  if (query.includes(' WHERE r.value = $expected SET r.value = $next ')) {
+    if (isHeld && next !== undefined) {
+      records.set(key, next);
+    }
+    return written(isHeld);
+  }
+  if (query.includes(' WHERE r.value = $expected DELETE r ')) {
+    if (isHeld) {
+      records.delete(key);
+    }
+    return written(isHeld);
+  }
+  return { status: 400, body: { code: 'MalformedQueryException', detailedMessage: query } };
 }

@@ -1,0 +1,189 @@
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { strict as assert } from 'node:assert';
+import { config, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { graphs, type GraphdbBase } from '@leyyo/graphdb';
+import { GraphdbMemory } from '@leyyo/graphdb/testing';
+import { GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
+import { MigrateLockTimeoutError } from '@leyyo/migrate';
+import {
+  GRAPHDB_MIGRATE_HISTORY_KEY,
+  GRAPHDB_MIGRATE_LEASE_KEY,
+  graphdbMigrate,
+  graphdbMigrations,
+  graphdbSeeds,
+  statementSplitter,
+} from '@leyyo/graphdb-migrate';
+
+/** An open memory graph of Velo's catalog. */
+async function memory(name?: string): Promise<GraphdbBase> {
+  const db = GraphdbMemory.create(name).configure({}).attach();
+  await db.connect();
+  return db;
+}
+
+/** A migration that notes it ran. */
+function brandsMigration(ran: string[], version = 1): void {
+  graphdbMigrations.define({
+    connection: 'main',
+    version,
+    name: `brands-${String(version)}`,
+    up: () => {
+      ran.push(String(version));
+      return Promise.resolve();
+    },
+  });
+}
+
+beforeEach(() => {
+  config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await Promise.allSettled(graphs.list().map((d) => d.close()));
+  graphs.$testReset();
+  graphdbMigrations.$testReset();
+  graphdbSeeds.$testReset();
+  config.$testReset();
+});
+
+describe('[1.1] migrations of a graph connection', () => {
+  test('[1.1.1] steps in code run once, by version, recorded in the history record', async () => {
+    const db = await memory();
+    const ran: string[] = [];
+    brandsMigration(ran, 2);
+    brandsMigration(ran, 1);
+    const [report] = await graphdbMigrate.migrate();
+    assert.equal(report?.area, 'graphdb');
+    testMatch.same(ran, ['1', '2']);
+    testMatch.same((await graphdbMigrate.migrate())[0]?.applied, []);
+    testMatch.same(ran, ['1', '2']);
+    const history = JSON.parse((await db.getRecord(GRAPHDB_MIGRATE_HISTORY_KEY)) ?? '{}') as Record<
+      string,
+      { name: string }
+    >;
+    testMatch.same(Object.keys(history).sort(), ['migration:1', 'migration:2']);
+    assert.equal(history['migration:1']?.name, 'brands-1');
+    assert.equal(await db.getRecord(GRAPHDB_MIGRATE_LEASE_KEY), undefined);
+  });
+
+  test('[1.1.2] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
+    vi.useFakeTimers();
+    const db = await memory();
+    await db.setRecordIf(
+      GRAPHDB_MIGRATE_LEASE_KEY,
+      undefined,
+      `dead-pod|${String(Date.now() + 90_000)}`,
+    );
+    const ran: string[] = [];
+    brandsMigration(ran);
+    const run = graphdbMigrate.migrate();
+    await vi.advanceTimersByTimeAsync(91_000);
+    await run;
+    testMatch.same(ran, ['1']);
+    await db.setRecordIf(
+      GRAPHDB_MIGRATE_LEASE_KEY,
+      undefined,
+      `busy-pod|${String(Date.now() + 600_000)}`,
+    );
+    brandsMigration(ran, 2);
+    const waiting = testTool.rejectionOf(graphdbMigrate.migrate());
+    await vi.advanceTimersByTimeAsync(301_000);
+    assert.ok((await waiting) instanceof MigrateLockTimeoutError);
+  });
+
+  test('[1.1.3] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
+    await memory();
+    await memory('reviews');
+    const seeded: string[] = [];
+    graphdbSeeds.define({
+      connection: 'reviews',
+      environments: ['test'],
+      version: 1,
+      name: 'demo-reviews',
+      run: (db) => {
+        seeded.push(db.name);
+        return Promise.resolve();
+      },
+    });
+    const reports = await graphdbMigrate.seed(['--memory', 'reviews']);
+    assert.equal(reports.length, 1);
+    testMatch.same(seeded, ['reviews']);
+    assert.ok(tasks.find('graphdb.migrate') !== undefined);
+    assert.ok(tasks.find('graphdb.seed') !== undefined);
+  });
+});
+
+describe('[1.2] files', () => {
+  test('[1.2.1] statements are cut at ; outside quotes and comments', () => {
+    testMatch.same(
+      statementSplitter.split(`// the brands of the catalog
+CREATE CONSTRAINT brand_id IF NOT EXISTS FOR (b:Brand) REQUIRE b.id IS UNIQUE;
+MERGE (b:Brand {id: 'velo'}) SET b.name = 'Velo; bikes' /* ; */;
+-- AQL and SQL comments too
+`),
+      [
+        '// the brands of the catalog\nCREATE CONSTRAINT brand_id IF NOT EXISTS FOR (b:Brand) REQUIRE b.id IS UNIQUE',
+        "MERGE (b:Brand {id: 'velo'}) SET b.name = 'Velo; bikes' /* ; */",
+      ],
+    );
+  });
+});
+
+// The server test runs when GRAPHDB_NEO4J_URL is set (my-neo4j, neo4j://127.0.0.1:7687).
+const neo4j = testTool.envOf('GRAPHDB_NEO4J');
+
+describe.skipIf(neo4j['url'] === undefined)('[1.3] Neo4j', () => {
+  test('[1.3.1] Cypher files and steps in code run by version, with a checksum; a changed file stops the run', async () => {
+    const appDir = mkdtempSync(join(tmpdir(), 'leyyo-graphdb-migrate-'));
+    packageAssets.useAppDir(appDir);
+    const suffix = `${String(process.pid)}${String(Date.now())}`;
+    const name = `m${suffix}`;
+    const write = (path: string, text: string): void => {
+      const full = join(appDir, path);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, text);
+    };
+    const db = GraphdbNeo4j.create(name)
+      .configure({ ...neo4j, url: neo4j['url'] ?? '' })
+      .attach();
+    await db.connect();
+    const label = `VeloBrand${suffix}`;
+    try {
+      const v1 = `CREATE CONSTRAINT brand_${suffix} IF NOT EXISTS FOR (b:${label}) REQUIRE b.id IS UNIQUE;\nMERGE (b:${label} {id: 'velo'}) SET b.name = 'Velo; bikes';\n`;
+      write(`migrations/neo4j/${name}/V001__brands.cypher`, v1);
+      graphdbMigrations.define({
+        connection: name,
+        version: 2,
+        name: 'second-brand',
+        up: async (d) => {
+          await d.execute(`MERGE (b:${label} {id: 'urban'}) SET b.name = 'Urban'`);
+        },
+      });
+      const [report] = await graphdbMigrate.migrate(['--neo4j', name]);
+      testMatch.same(
+        report?.applied.map((a) => a.name),
+        ['brands', 'second-brand'],
+      );
+      const { rows } = await db.execute<{ n: unknown }>(`MATCH (b:${label}) RETURN count(b) AS n`);
+      assert.equal(Number(rows[0]?.n), 2);
+      write(`migrations/neo4j/${name}/V001__brands.cypher`, `${v1}// changed\n`);
+      const error = await testTool.rejectionOf(graphdbMigrate.migrate(['--neo4j', name]));
+      assert.equal((error as DeveloperError).code, 'leyyo.migrate.changed-checksum');
+    } finally {
+      await db.execute(`MATCH (b:${label}) DETACH DELETE b`).catch(() => undefined);
+      await db.execute(`DROP CONSTRAINT brand_${suffix} IF EXISTS`).catch(() => undefined);
+      for (const key of ['leyyo-migrate:history', 'leyyo-migrate:lease']) {
+        const value = await db.getRecord(key).catch(() => undefined);
+        if (value !== undefined) {
+          await db.setRecordIf(key, value, undefined).catch(() => false);
+        }
+      }
+      rmSync(appDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
