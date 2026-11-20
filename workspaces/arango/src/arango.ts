@@ -49,7 +49,7 @@ const ERROR_NUMS: Readonly<Record<number, GraphErrorClass>> = {
 };
 
 /** The collection of the records (`getRecord`, `setRecordIf`). */
-const RECORDS = 'leyyo_records';
+const RECORDS = 'leyyo_graphdb_records';
 
 /** The error number of a unique constraint violation (an insert of a key that exists). */
 const UNIQUE_VIOLATED = 1210;
@@ -162,7 +162,7 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
   }
 
   /**
-   * The records live in the document collection `leyyo_records`, created when missing; a record
+   * The records live in the document collection `leyyo_graphdb_records`, created when missing; a record
    * is a document whose `_key` is the record key (the key pattern of the base, letters, digits
    * and `:._-` up to 200 characters, is a valid `_key` as it is) and whose `value` is its value.
    */

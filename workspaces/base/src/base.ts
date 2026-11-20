@@ -476,7 +476,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * The value of a record: a small keyed text kept by the driver in the database itself (a
-   * `LeyyoRecord` node, a `leyyo_records` document), for leases and locks across processes
+   * `LeyyoRecord` node, a `leyyo_graphdb_records` document), for leases and locks across processes
    * (`@leyyo/graphdb-migrate`); `undefined` when there is none.
    * @throws {DeveloperError} `leyyo.graphdb.invalid-record-key`,
    * `leyyo.graphdb.no-compare-and-set` for a database that cannot write a record atomically.

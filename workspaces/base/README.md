@@ -95,14 +95,14 @@ removal, with `next` `undefined`) happens only while the record holds `expected`
 it is missing), atomically, so two processes that read the same value never both write. A conflict
 of the database is `false`, as a value that differs is.
 
-| Database                 | Where                                   | How                                                        |
-| ------------------------ | --------------------------------------- | ---------------------------------------------------------- |
-| Neo4j, Memgraph, Neptune | `(:LeyyoRecord {key, value})`           | a unique constraint; the node's write lock, then the check |
-| ArangoDB                 | collection `leyyo_records`, `_key`      | an insert; one `UPDATE` / `REMOVE` filtered on the value   |
-| ArcadeDB                 | type `LeyyoRecord`, unique index on key | an `INSERT`; `UPDATE` / `DELETE ... WHERE value = :v`      |
-| Dgraph                   | `@upsert` index on the key              | an upsert block with a conditional mutation                |
-| Gremlin                  | vertex `LeyyoRecord`                    | a transaction; refused without one (`no-compare-and-set`)  |
-| memory                   | in the process                          |                                                            |
+| Database                 | Where                                      | How                                                        |
+| ------------------------ | ------------------------------------------ | ---------------------------------------------------------- |
+| Neo4j, Memgraph, Neptune | `(:LeyyoRecord {key, value})`              | a unique constraint; the node's write lock, then the check |
+| ArangoDB                 | collection `leyyo_graphdb_records`, `_key` | an insert; one `UPDATE` / `REMOVE` filtered on the value   |
+| ArcadeDB                 | type `LeyyoRecord`, unique index on key    | an `INSERT`; `UPDATE` / `DELETE ... WHERE value = :v`      |
+| Dgraph                   | `@upsert` index on the key                 | an upsert block with a conditional mutation                |
+| Gremlin                  | vertex `LeyyoRecord`                       | a transaction; refused without one (`no-compare-and-set`)  |
+| memory                   | in the process                             |                                                            |
 
 Keys are plain text: letters, digits and `:._-`, at most 200 characters
 (`leyyo.graphdb.invalid-record-key`).
