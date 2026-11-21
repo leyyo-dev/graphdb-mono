@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DeveloperError, logger, networkErrors, type HookSet } from '@leyyo/core';
+import { closing, DeveloperError, type HookSet, logger, networkErrors } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -283,7 +283,11 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
 
   /** Closes a client without waiting: a lost socket may never answer its close. */
   private _drop(client: GremlinClient): void {
-    client.close().catch(() => undefined);
+    void closing.quietly(() => client.close(), {
+      area: 'graphdb',
+      tech: 'gremlin',
+      what: 'client',
+    });
   }
 
   /**
@@ -317,7 +321,11 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
       await this._submit(session, 'transaction', () => session.open());
     } catch (e) {
       // A session that could not open is closed too, so its socket never stays behind.
-      await this._timed('close', () => session.close()).catch(() => undefined);
+      await closing.quietly(() => this._timed('close', () => session.close()), {
+        area: 'graphdb',
+        tech: 'gremlin',
+        what: 'session',
+      });
       throw e;
     }
     let isClosed = false;
@@ -329,7 +337,11 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
         await this._submit(session, 'transaction', () => session.submit(script));
       } finally {
         isClosed = true;
-        await this._timed('close', () => session.close()).catch(() => undefined);
+        await closing.quietly(() => this._timed('close', () => session.close()), {
+          area: 'graphdb',
+          tech: 'gremlin',
+          what: 'session',
+        });
       }
     };
     return {

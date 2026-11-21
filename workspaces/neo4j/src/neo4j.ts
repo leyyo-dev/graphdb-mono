@@ -1,4 +1,4 @@
-import { logger, type HookSet } from '@leyyo/core';
+import { closing, type HookSet, logger } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -148,7 +148,11 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     try {
       await driver.verifyConnectivity(database === undefined ? {} : { database });
     } catch (e) {
-      await driver.close().catch(() => undefined);
+      await closing.quietly(() => driver.close(), {
+        area: 'graphdb',
+        tech: 'neo4j',
+        what: 'driver',
+      });
       throw e;
     }
     return driver;
@@ -299,9 +303,17 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
       });
     } else {
       // Closed or replaced meanwhile: nothing takes its place.
-      next?.close().catch(() => undefined);
+      void closing.quietly(() => next?.close(), {
+        area: 'graphdb',
+        tech: 'neo4j',
+        what: 'unused new driver',
+      });
     }
-    native.close().catch(() => undefined);
+    void closing.quietly(() => native.close(), {
+      area: 'graphdb',
+      tech: 'neo4j',
+      what: 'timed-out driver',
+    });
   }
 
   /**
@@ -310,7 +322,11 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
    */
   private async _closeSession(session: Session, isLost: boolean): Promise<void> {
     if (isLost) {
-      session.close().catch(() => undefined);
+      void closing.quietly(() => session.close(), {
+        area: 'graphdb',
+        tech: 'neo4j',
+        what: 'session',
+      });
       return;
     }
     await session.close();

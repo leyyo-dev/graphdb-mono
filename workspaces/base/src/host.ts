@@ -36,7 +36,7 @@ export class GraphHost {
           area: 'graphdb',
           name: d.name,
           open: () => d.connect(),
-          probe: () => (d.isConnected ? d.ping() : d.connect()),
+          probe: () => connections.probe(d),
           unavailable: () => new GraphUnavailableError({ database: d.name, op: 'down' }),
         }),
       ),
