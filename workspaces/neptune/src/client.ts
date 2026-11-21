@@ -1,7 +1,9 @@
 import type { BaseError } from '@leyyo/core';
 import { graphHttp, type GraphParams } from '@leyyo/graphdb';
-import { Sha256 } from '@aws-crypto/sha256-js';
-import { SignatureV4 } from '@smithy/signature-v4';
+import type { RequestSigner } from '@leyyo/http';
+import { awsCredentials } from '@leyyo/cloud-aws';
+
+const ENCODER = new TextEncoder();
 
 /** AWS credentials, as the providers of the AWS SDK give them. */
 export interface NeptuneCredentials {
@@ -50,14 +52,14 @@ export interface NeptuneClientOptions {
 
 /**
  * The client of Neptune's openCypher HTTPS endpoint, the `native` of `GraphdbNeptune`. It signs
- * its requests with SigV4 when it has credentials, and throws the error classes of
- * `@leyyo/graphdb` already.
+ * its requests with SigV4 (`awsCredentials.signerOf` of `@leyyo/cloud-aws`) when it has
+ * credentials, and throws the error classes of `@leyyo/graphdb` already.
  */
 export class NeptuneClient {
   /** The endpoint. */
   readonly url: string;
   private readonly _options: NeptuneClientOptions;
-  private readonly _signer: SignatureV4 | undefined;
+  private readonly _signer: RequestSigner | undefined;
 
   /** Takes the endpoint and how to sign; `GraphdbNeptune` creates it. */
   constructor(options: NeptuneClientOptions) {
@@ -66,11 +68,10 @@ export class NeptuneClient {
     this._signer =
       options.credentials === undefined || options.region === undefined
         ? undefined
-        : new SignatureV4({
-            service: 'neptune-db',
-            region: options.region,
+        : awsCredentials.signerOf({
             credentials: options.credentials,
-            sha256: Sha256,
+            region: options.region,
+            service: 'neptune-db',
           });
   }
 
@@ -130,16 +131,13 @@ export class NeptuneClient {
     if (this._signer === undefined) {
       return headers;
     }
-    const signed = await this._signer.sign({
+    const signed = await this._signer({
       method: 'POST',
-      protocol: target.protocol,
-      hostname: target.hostname,
-      ...(target.port === '' ? {} : { port: Number(target.port) }),
-      path: target.pathname,
-      query: {},
+      url: target.href,
       headers,
-      body,
+      body: ENCODER.encode(body),
+      isStreamBody: false,
     });
-    return signed.headers;
+    return { ...headers, ...signed };
   }
 }

@@ -46,7 +46,7 @@ with SigV4 when IAM authentication is on, sent through the `http-client` provide
 **Breaking (2026-11-16):** requests go through the provider of the `http-client` area of
 `@leyyo/http`, never through `fetch` itself (the leyyo `htp.2.2` rule). The application installs
 `@leyyo/http` (a peer dependency now) and one provider package, and attaches the provider once at
-startup, before the graph connections open (the SigV4 headers are signed as before):
+startup, before the graph connections open:
 
 ```ts
 import { FetchProvider } from '@leyyo/http-fetch'; // or -axios, -undici, -got, -ky, -superagent
@@ -75,10 +75,15 @@ await kg.execute('MATCH (p:Person {id: $id}) RETURN p.name AS name', { id: 7 });
 ```
 
 Queries are openCypher with `$name` parameters; the rows are the `results` of the answer. With
-`isIam` every request is signed for `neptune-db`, with the credentials of the AWS SDK's default
-chain (environment, profile, web identity, container and instance roles), loaded only then; a
-provider of its own goes to the options (`credentials`), never keys in the config, which has no
-field for it (`GraphdbNeptuneConf`). `native` is a
+`isIam` every request is signed for `neptune-db` by `awsCredentials.signerOf` of
+`@leyyo/cloud-aws` (`awsSigV4Signer` of `@leyyo/http-signers`), the credentials read once per
+request. They come from a `credentials` provider of the options when given; else from the
+credential fields of `@leyyo/cloud-aws` (keys and session token, a profile, a role with a session
+name and an external id, a web identity token file: `GRAPHDB_NEPTUNE_ACCESS_KEY_ID`,
+`_PROFILE`, `_ROLE_ARN`, ...); else from the AWS SDK's default chain (environment, profile,
+web identity, container and instance roles), loaded only then. Credential options that don't fit
+together (half a key pair, two sources) fail at `connect` with a `DeveloperError`
+`leyyo.cloud.aws.*`. `native` is a
 `NeptuneClient` and throws the error classes of `@leyyo/graphdb` itself. Requests are single
 HTTPS calls without a login, so there is no user, password, pool or connect timeout.
 
@@ -86,12 +91,20 @@ HTTPS calls without a login, so there is no user, password, pool or connect time
 
 ## Environment variables
 
-| Key                                | Type                 | Default    | Secret | Aliases      |
-| ---------------------------------- | -------------------- | ---------- | ------ | ------------ |
-| `GRAPHDB_NEPTUNE_URL`              | text                 | (required) |        |              |
-| `GRAPHDB_NEPTUNE_QUERY_TIMEOUT_MS` | integer \| undefined | (optional) |        |              |
-| `GRAPHDB_NEPTUNE_IS_IAM`           | boolean \| undefined | (optional) |        |              |
-| `GRAPHDB_NEPTUNE_REGION`           | text \| undefined    | (optional) |        | `AWS_REGION` |
+| Key                                       | Type                 | Default    | Secret | Aliases      |
+| ----------------------------------------- | -------------------- | ---------- | ------ | ------------ |
+| `GRAPHDB_NEPTUNE_URL`                     | text                 | (required) |        |              |
+| `GRAPHDB_NEPTUNE_QUERY_TIMEOUT_MS`        | integer \| undefined | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_IS_IAM`                  | boolean \| undefined | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_REGION`                  | text \| undefined    | (optional) |        | `AWS_REGION` |
+| `GRAPHDB_NEPTUNE_ACCESS_KEY_ID`           | text \| undefined    | (optional) | yes    |              |
+| `GRAPHDB_NEPTUNE_SECRET_ACCESS_KEY`       | text \| undefined    | (optional) | yes    |              |
+| `GRAPHDB_NEPTUNE_SESSION_TOKEN`           | text \| undefined    | (optional) | yes    |              |
+| `GRAPHDB_NEPTUNE_PROFILE`                 | text \| undefined    | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_ROLE_ARN`                | text \| undefined    | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_ROLE_SESSION_NAME`       | text \| undefined    | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_EXTERNAL_ID`             | text \| undefined    | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_WEB_IDENTITY_TOKEN_FILE` | text \| undefined    | (optional) |        |              |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

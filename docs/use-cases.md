@@ -197,8 +197,9 @@ GraphdbNeptune.create().configure({ url, isIam: true, region: 'eu-west-1' }).att
 
 **What it brings.**
 
-- No keys in config: credentials come from the AWS SDK's default chain, or from a `credentials`
-  provider function in the options.
+- Credentials as every Leyyo AWS driver takes them (`@leyyo/cloud-aws`, 2026-11-22): keys, a
+  profile, an assumed role or a web identity token file in the config, the AWS SDK's default chain
+  without them, or a `credentials` provider function in the options.
 - Neptune's `ThrottlingException` is a `GraphQuotaError`, its timeouts a `GraphTimeoutError`, like
   every other driver.
 - The requests go through the application's HTTP provider, so its proxy, TLS and timeouts apply.

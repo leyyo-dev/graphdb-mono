@@ -14,6 +14,7 @@ import {
   type GraphdbSettings,
   type GraphdbHook,
 } from '@leyyo/graphdb';
+import { awsCredentials } from '@leyyo/cloud-aws';
 import {
   GraphdbNeptuneConfig,
   type GraphdbNeptuneConf,
@@ -123,7 +124,7 @@ export class GraphdbNeptune extends GraphdbBase<
     const client = new NeptuneClient({
       url,
       ...(region === undefined ? {} : { region }),
-      ...(isIam === true ? { credentials: await this._credentialsOf() } : {}),
+      ...(isIam === true ? { credentials: this._credentialsOf(options) } : {}),
       ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
       mapError: (e, op) => this.mapError(e, op),
     });
@@ -191,16 +192,13 @@ export class GraphdbNeptune extends GraphdbBase<
   }
 
   /**
-   * The credentials of SigV4: the given provider, or the default chain of the AWS SDK, loaded only
-   * then (it is large).
+   * The credentials of SigV4: the given provider, else those the credential options name
+   * (`@leyyo/cloud-aws`), the default chain of the AWS SDK without any; the SDK's providers are
+   * loaded on the first request.
+   * @throws {DeveloperError} `leyyo.cloud.aws.*` when the credential options don't fit together.
    */
-  private async _credentialsOf(): Promise<NeptuneCredentialProvider> {
-    const { credentials } = this.resolved();
-    if (credentials !== undefined) {
-      return credentials;
-    }
-    const { defaultProvider } = await import('@aws-sdk/credential-provider-node');
-    return defaultProvider();
+  private _credentialsOf(options: GraphdbNeptuneOptions): NeptuneCredentialProvider {
+    return options.credentials ?? awsCredentials.providerOf(options);
   }
 
   /** Whether a value is a failed answer of Neptune. */

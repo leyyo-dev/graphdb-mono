@@ -20,6 +20,7 @@ import type { TestHttpServer } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';
 import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
 import { FetchProvider } from '@leyyo/http-fetch';
+import { awsSigV4Signer } from '@leyyo/http-signers';
 
 // The drivers send through the http-client provider the application attaches.
 beforeAll(() => {
@@ -240,6 +241,65 @@ describe('[3.1] against a fake server', () => {
     testMatch.same(await db.execute('RETURN 1'), { rows: [{ big: '9007199254740993', n: 7 }] });
     await db.close();
   });
+
+  test('[3.1.13] the signature is the one awsSigV4Signer of @leyyo/http-signers makes for the request', async () => {
+    const db = GraphdbNeptune.create()
+      .configure({ url: fake.url, isIam: true, region: 'eu-west-1', credentials })
+      .attach();
+    await db.connect();
+    const sent = fake.requests.at(-1);
+    assert.ok(sent !== undefined);
+    const url = new URL(`${fake.url}/openCypher`);
+    const time = String(sent.headers['x-amz-date']);
+    const at = Date.UTC(
+      Number(time.slice(0, 4)),
+      Number(time.slice(4, 6)) - 1,
+      Number(time.slice(6, 8)),
+      Number(time.slice(9, 11)),
+      Number(time.slice(11, 13)),
+      Number(time.slice(13, 15)),
+    );
+    const expected = await awsSigV4Signer({
+      ...(await credentials()),
+      region: 'eu-west-1',
+      service: 'neptune-db',
+      now: () => at,
+    })({
+      method: 'POST',
+      url: url.href,
+      headers: { 'content-type': 'application/x-www-form-urlencoded', host: url.host },
+      body: new TextEncoder().encode(sent.text),
+      isStreamBody: false,
+    });
+    assert.equal(sent.headers.authorization, expected['Authorization']);
+    await db.close();
+  });
+
+  test('[3.1.14] with IAM and no provider, the credential options of @leyyo/cloud-aws sign', async () => {
+    const db = GraphdbNeptune.create()
+      .configure({
+        url: fake.url,
+        isIam: true,
+        region: 'eu-west-1',
+        accessKeyId: 'AKIDOWN',
+        secretAccessKey: 'secret',
+      })
+      .attach();
+    await db.connect();
+    const sent = fake.requests.at(-1);
+    assert.match(sent?.headers.authorization ?? '', /^AWS4-HMAC-SHA256 Credential=AKIDOWN\//);
+    assert.equal(sent?.headers['x-amz-security-token'], undefined);
+    await db.close();
+  });
+
+  test('[3.1.15] credential options that do not fit together fail at connect, before Neptune', async () => {
+    const db = GraphdbNeptune.create('partial')
+      .configure({ url: fake.url, isIam: true, region: 'eu-west-1', accessKeyId: 'AKIDOWN' })
+      .attach();
+    const error = await testTool.rejectionOf(db.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.cloud.aws.partial-credentials');
+    assert.equal(fake.requests.length, 0);
+  });
 });
 
 describe('[3.2] config', () => {
@@ -260,6 +320,23 @@ describe('[3.2] config', () => {
       url: 'https://neptune:8182',
       isIam: true,
       region: 'eu-west-1',
+    });
+  });
+
+  test('[3.2.2] the credential fields of @leyyo/cloud-aws are read under GRAPHDB_NEPTUNE_*', () => {
+    vi.stubEnv('GRAPHDB_NEPTUNE_URL', 'https://neptune:8182');
+    vi.stubEnv('GRAPHDB_NEPTUNE_IS_IAM', 'true');
+    vi.stubEnv('GRAPHDB_NEPTUNE_REGION', 'eu-central-1');
+    vi.stubEnv('GRAPHDB_NEPTUNE_WEB_IDENTITY_TOKEN_FILE', '/var/run/token');
+    vi.stubEnv('GRAPHDB_NEPTUNE_ROLE_ARN', 'arn:aws:iam::1:role/graph');
+    vi.stubEnv('GRAPHDB_NEPTUNE_ROLE_SESSION_NAME', 'graph');
+    const db = GraphdbNeptune.create().configure(GRAPHDB_NEPTUNE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(db.$leyyo.options(), {
+      region: 'eu-central-1',
+      webIdentityTokenFile: '/var/run/token',
+      roleArn: 'arn:aws:iam::1:role/graph',
+      roleSessionName: 'graph',
     });
   });
 });

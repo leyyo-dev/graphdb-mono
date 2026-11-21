@@ -42,16 +42,16 @@ a setup left without `.attach()` attached at the start, nothing attached on impo
 
 ## 3. Packages
 
-| Folder                | Package                   | Database                                                      | Language       | Library                                      |
-| --------------------- | ------------------------- | ------------------------------------------------------------- | -------------- | -------------------------------------------- |
-| `workspaces/base`     | `@leyyo/graphdb`          |                                                               |                | none                                         |
-| `workspaces/neo4j`    | `@leyyo/graphdb-neo4j`    | Neo4j (Bolt)                                                  | Cypher         | `neo4j-driver`                               |
-| `workspaces/memgraph` | `@leyyo/graphdb-memgraph` | Memgraph (Bolt)                                               | Cypher         | none; on `@leyyo/graphdb-neo4j`              |
-| `workspaces/dgraph`   | `@leyyo/graphdb-dgraph`   | Dgraph (gRPC)                                                 | DQL            | `dgraph-js`                                  |
-| `workspaces/arango`   | `@leyyo/graphdb-arango`   | ArangoDB (HTTP)                                               | AQL            | `arangojs`                                   |
-| `workspaces/arcade`   | `@leyyo/graphdb-arcade`   | ArcadeDB (HTTP API)                                           | SQL, Cypher, … | none; `@leyyo/http` (peer)                   |
-| `workspaces/neptune`  | `@leyyo/graphdb-neptune`  | AWS Neptune (HTTPS, IAM)                                      | openCypher     | `@leyyo/http` (peer), `@smithy/signature-v4` |
-| `workspaces/gremlin`  | `@leyyo/graphdb-gremlin`  | any Gremlin Server: JanusGraph, TinkerPop, Cosmos DB, Neptune | Gremlin        | `gremlin`                                    |
+| Folder                | Package                   | Database                                                      | Language       | Library                                                          |
+| --------------------- | ------------------------- | ------------------------------------------------------------- | -------------- | ---------------------------------------------------------------- |
+| `workspaces/base`     | `@leyyo/graphdb`          |                                                               |                | none                                                             |
+| `workspaces/neo4j`    | `@leyyo/graphdb-neo4j`    | Neo4j (Bolt)                                                  | Cypher         | `neo4j-driver`                                                   |
+| `workspaces/memgraph` | `@leyyo/graphdb-memgraph` | Memgraph (Bolt)                                               | Cypher         | none; on `@leyyo/graphdb-neo4j`                                  |
+| `workspaces/dgraph`   | `@leyyo/graphdb-dgraph`   | Dgraph (gRPC)                                                 | DQL            | `dgraph-js`                                                      |
+| `workspaces/arango`   | `@leyyo/graphdb-arango`   | ArangoDB (HTTP)                                               | AQL            | `arangojs`                                                       |
+| `workspaces/arcade`   | `@leyyo/graphdb-arcade`   | ArcadeDB (HTTP API)                                           | SQL, Cypher, … | none; `@leyyo/http` (peer)                                       |
+| `workspaces/neptune`  | `@leyyo/graphdb-neptune`  | AWS Neptune (HTTPS, IAM)                                      | openCypher     | `@leyyo/http`, `@leyyo/http-signers`, `@leyyo/cloud-aws` (peers) |
+| `workspaces/gremlin`  | `@leyyo/graphdb-gremlin`  | any Gremlin Server: JanusGraph, TinkerPop, Cosmos DB, Neptune | Gremlin        | `gremlin`                                                        |
 
 - The folder `neptune` instead of `aws` (as first written in `workspaces.md`): AWS has other
   databases too, and the package name says the database, like every other driver.
