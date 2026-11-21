@@ -1,13 +1,14 @@
 import {
   attachGuard,
-  DeveloperError,
-  HookSet,
-  sourceSettings,
   type ConfigClass,
   type ConfigRef,
-  type HookTransport,
-  type TransportHookOptions,
   connections,
+  DeveloperError,
+  HookSet,
+  type HookTransport,
+  setupChecks,
+  sourceSettings,
+  type TransportHookOptions,
 } from '@leyyo/core';
 import { GRAPHDB_DEFAULT_NAME, type GraphdbBase, type GraphdbSettings } from './base.ts';
 import type { GraphdbHook } from './hooks.ts';
@@ -35,7 +36,7 @@ export interface GraphdbSetupLeyyo<D extends GraphdbBase> {
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `graphs`; the package opens and closes it.
    * @throws {DeveloperError} `leyyo.graphdb.missing-options`, `leyyo.graphdb.no-config`,
-   * `leyyo.graphdb.attached`.
+   * `leyyo.core.setup.attached`.
    */
   build(): D;
 }
@@ -88,7 +89,7 @@ export class GraphdbSetup<
    * at bootstrap from the environment and the config files: the FQN token (`GRAPHDB_NEO4J_CONFIG`),
    * the config class, or an arrow returning it. A connection named other than `main` reads
    * `<PREFIX>_<NAME>_*` (`GRAPHDB_NEO4J_SOCIAL_URL`).
-   * @throws {DeveloperError} `leyyo.graphdb.repeated-option`, `leyyo.graphdb.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   configure(value: O | ConfigRef<C>): this {
     this._assertOpen();
@@ -100,7 +101,7 @@ export class GraphdbSetup<
   /**
    * The library's own options, which no environment variable carries (TLS objects, credentials,
    * timeouts of the client). Leyyo's own settings win over them; the driver says which.
-   * @throws {DeveloperError} `leyyo.graphdb.repeated-option`, `leyyo.graphdb.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   native(options: L): this {
     this._assertOpen();
@@ -113,7 +114,7 @@ export class GraphdbSetup<
    * Makes the connection optional: the application starts without it. When it cannot open, it is
    * logged once as down and tried again in the background; its operations fail at once with
    * `GraphUnavailableError` until it is back. Every connection is required otherwise.
-   * @throws {DeveloperError} `leyyo.graphdb.repeated-option`, `leyyo.graphdb.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   optional(): this {
     this._assertOpen();
@@ -130,7 +131,7 @@ export class GraphdbSetup<
    * with hooks of its own sends only to them, not to `graphs.hook(...)` nor to `sourceHooks`,
    * unless one of those was attached with `override: true`. Only the application attaches.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
-   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.graphdb.attached`.
+   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.core.setup.attached`.
    */
   hook(value: GraphdbHook | HookTransport, options?: TransportHookOptions): this {
     this._assertOpen();
@@ -143,7 +144,7 @@ export class GraphdbSetup<
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.graphdb.missing-options` without
-   * `.configure(...)`, `leyyo.graphdb.no-config`, `leyyo.graphdb.attached`,
+   * `.configure(...)`, `leyyo.graphdb.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.graphdb.duplicate-name` and the checks of the connection.
    */
   attach(): D {
@@ -199,29 +200,18 @@ export class GraphdbSetup<
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    if (value !== undefined) {
-      throw new DeveloperError(
-        'leyyo.graphdb.repeated-option',
-        `.${method}() can be called once on a graph setup`,
-        {
-          method,
-          hint: 'Each setup method sets one group of settings; a second call would silently replace the first.',
-          fix: `Pass everything in one .${method}(...) call; for a second connection, start a new setup with a name: GraphdbNeo4j.named('other').configure({ ... }).`,
-        },
-      );
-    }
+    setupChecks.once(value, method, {
+      area: 'graphdb',
+      name: this._name,
+      className: 'GraphdbNeo4j',
+    });
   }
 
   private _assertOpen(): void {
-    if (this._isUsed) {
-      throw new DeveloperError(
-        'leyyo.graphdb.attached',
-        'This graph setup is already attached; create a new one',
-        {
-          hint: 'A setup builds one connection when it is attached; after it, its methods and attach() no longer reach anything.',
-          fix: "Call .configure(...), .native(...) and .hook(...) before .attach(), and start a new setup for another connection: GraphdbNeo4j.named('other').configure({ ... }).",
-        },
-      );
-    }
+    setupChecks.open(this._isUsed, {
+      area: 'graphdb',
+      name: this._name,
+      className: 'GraphdbNeo4j',
+    });
   }
 }

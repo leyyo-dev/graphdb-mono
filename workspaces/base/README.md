@@ -269,7 +269,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 
 | Code                                  | Message                                                                             |
 | ------------------------------------- | ----------------------------------------------------------------------------------- |
-| `leyyo.graphdb.attached`              | This graph setup is already attached; create a new one                              |
+| `leyyo.core.setup.attached`           | This graph setup is already attached; create a new one                              |
 | `leyyo.graphdb.duplicate-name`        | A graph connection of this name is already attached                                 |
 | `leyyo.graphdb.http.missing-provider` | The graph database speaks HTTP, but no provider of the http-client area is attached |
 | `leyyo.graphdb.invalid-record-key`    | A record key is plain text: letters, digits and `:._-`, at most 200 characters      |
@@ -280,7 +280,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                |
 | `leyyo.graphdb.no-transactions`       | This database runs no transactions                                                  |
 | `leyyo.graphdb.transaction-ended`     | A query ran after its transaction ended                                             |
-| `leyyo.graphdb.repeated-option`       | .${method}() can be called once on a graph setup                                    |
+| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a graph setup                                    |
 | `leyyo.graphdb.wrong-class`           | The graph connection of this name is of another class                               |
 
 ## Literals

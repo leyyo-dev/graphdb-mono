@@ -37,7 +37,7 @@ describe('[3.2] setup', () => {
   test('[3.2.2] .configure() is called once and is required', () => {
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('a').configure(URL).configure(URL)),
-      'leyyo.graphdb.repeated-option',
+      'leyyo.core.setup.repeated-option',
     );
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('b').attach()),
