@@ -11,10 +11,9 @@ import {
 } from '@leyyo/core';
 import { GRAPHDB_DEFAULT_NAME, type GraphdbBase, type GraphdbSettings } from './base.ts';
 import type { GraphdbHook } from './hooks.ts';
-import { graphs, type GraphPoolImpl } from './pool.ts';
+import { graphs } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const databasePool = graphs as GraphPoolImpl;
 
 /**
  * Creates a graph connection from where its settings come from, its name, `.native(...)` and the
@@ -81,7 +80,7 @@ export class GraphdbSetup<
       owner: '@leyyo/graphdb',
       skipCreator: true,
     });
-    databasePool.track(this);
+    graphs.$leyyo.track(this);
   }
 
   /**
@@ -155,7 +154,7 @@ export class GraphdbSetup<
       owner: '@leyyo/graphdb',
     });
     const database = this._build();
-    databasePool.add(this, database);
+    graphs.$leyyo.add(this, database);
     return database;
   }
 
@@ -168,7 +167,7 @@ export class GraphdbSetup<
       build: () => {
         this._assertOpen();
         const database = this._build();
-        databasePool.untrack(this);
+        graphs.$leyyo.untrack(this);
         return database;
       },
     };

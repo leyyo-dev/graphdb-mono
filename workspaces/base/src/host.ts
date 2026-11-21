@@ -8,12 +8,11 @@ import {
   healthChecks,
 } from '@leyyo/core';
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
-import { graphs, type GraphPoolImpl } from './pool.ts';
+import { graphs } from './pool.ts';
 
 const log = logger.named('leyyo.graphdb.GraphHost');
 
 // The pool with the methods the package uses itself.
-const databasePool = graphs as GraphPoolImpl;
 
 /**
  * Puts the graph connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -29,9 +28,9 @@ export class GraphHost {
    */
   @OnBootstrap()
   async connect(): Promise<void> {
-    databasePool.verify();
+    graphs.$leyyo.verify();
     await Promise.all(
-      databasePool.list().map((d) =>
+      graphs.list().map((d) =>
         connections.open({
           area: 'graphdb',
           name: d.name,
@@ -51,7 +50,7 @@ export class GraphHost {
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('graphdb');
-    const list = databasePool.list();
+    const list = graphs.list();
     const results = await Promise.allSettled(list.map((d) => d.close()));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
@@ -62,7 +61,7 @@ export class GraphHost {
 
   /** A non-critical check per connection, `graphdb-<name>`, registered once per process. */
   private _registerChecks(): void {
-    for (const connection of databasePool.list()) {
+    for (const connection of graphs.list()) {
       const name = `graphdb-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

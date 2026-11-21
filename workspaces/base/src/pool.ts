@@ -43,10 +43,63 @@ export interface GraphPool {
   hook(hookOrTransport: GraphdbHook | HookTransport, options?: HookAddOptions): void;
   /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
+  /**
+   * Members only leyyo packages use.
+   * @internal
+   */
+  readonly $leyyo: GraphPoolLeyyo;
+}
+
+/**
+ * The members of `GraphPool` only leyyo packages use: its `$leyyo` view.
+ * @internal
+ */
+interface GraphPoolLeyyo {
+  /** Remembers a setup until it is attached. */
+  track(setup: object): void;
+
+  /** Forgets a setup that was built outside the pool (`GraphdbSetup.$leyyo.build()`). */
+  untrack(setup: object): void;
+
+  /**
+   * Adds an attached connection.
+   * @throws {DeveloperError} `leyyo.graphdb.duplicate-name`.
+   */
+  add(setup: object, database: GraphdbBase): void;
+
+  /**
+   * Attaches every setup left without `.attach()`, in the order they were created; the host calls
+   * it before it opens the connections.
+   */
+  verify(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
-export class GraphPoolImpl implements GraphPool {
+class GraphPoolImpl implements GraphPool {
+  private _view: GraphPoolLeyyo | undefined;
+
+  /**
+   * Members only leyyo packages use.
+   * @internal
+   */
+  get $leyyo(): GraphPoolLeyyo {
+    this._view ??= {
+      track: (setup) => {
+        this._track(setup);
+      },
+      untrack: (setup) => {
+        this._untrack(setup);
+      },
+      add: (setup, database) => {
+        this._add(setup, database);
+      },
+      verify: () => {
+        this._verify();
+      },
+    };
+    return this._view;
+  }
+
   private readonly _databases = new Map<string, GraphdbBase>();
   private readonly _pending = new Set<object>();
 
@@ -103,12 +156,12 @@ export class GraphPoolImpl implements GraphPool {
   }
 
   /** Remembers a setup until it is attached. */
-  track(setup: object): void {
+  private _track(setup: object): void {
     this._pending.add(setup);
   }
 
   /** Forgets a setup that was built outside the pool (`GraphdbSetup.$leyyo.build()`). */
-  untrack(setup: object): void {
+  private _untrack(setup: object): void {
     this._pending.delete(setup);
   }
 
@@ -116,7 +169,7 @@ export class GraphPoolImpl implements GraphPool {
    * Adds an attached connection.
    * @throws {DeveloperError} `leyyo.graphdb.duplicate-name`.
    */
-  add(setup: object, database: GraphdbBase): void {
+  private _add(setup: object, database: GraphdbBase): void {
     this._pending.delete(setup);
     if (this._databases.has(database.name)) {
       throw new DeveloperError(
@@ -136,7 +189,7 @@ export class GraphPoolImpl implements GraphPool {
    * Attaches every setup left without `.attach()`, in the order they were created; the host calls
    * it before it opens the connections.
    */
-  verify(): void {
+  private _verify(): void {
     for (const setup of [...this._pending]) {
       (setup as { attach(): unknown }).attach();
     }
