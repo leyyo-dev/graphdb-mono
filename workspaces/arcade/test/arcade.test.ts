@@ -44,7 +44,7 @@ const server: GraphdbArcadeOptions = {
   database: found['database'] ?? '',
 };
 
-describe.skipIf(url === undefined)('[2] ArcadeDB server', () => {
+describe.skipIf(url === undefined)('ArcadeDB server', () => {
   graphSuite(2, {
     attach: (name) => GraphdbArcade.create(name).configure(server).attach(),
     dialect: {
@@ -70,12 +70,12 @@ describe.skipIf(url === undefined)('[2] ArcadeDB server', () => {
     },
   });
 
-  describe('[2.4] languages', () => {
+  describe('languages', () => {
     afterEach(() => {
       graphs.$testReset();
     });
 
-    test('[2.4.1] runs Cypher when the connection says so, and any language through native', async () => {
+    test('[graphdb-t29] runs Cypher when the connection says so, and any language through native', async () => {
       const db = GraphdbArcade.create('cypher')
         .configure({ ...server, language: 'cypher' })
         .attach();
@@ -90,7 +90,7 @@ describe.skipIf(url === undefined)('[2] ArcadeDB server', () => {
   });
 });
 
-describe('[3.1] against a fake server', () => {
+describe('against a fake server', () => {
   let fake: TestHttpServer;
   /** The answer to the next requests; status `0` breaks the connection while the body is sent. */
   let reply: { status: number; body: unknown };
@@ -125,7 +125,7 @@ describe('[3.1] against a fake server', () => {
     return db;
   }
 
-  test('[3.1.1] sends the command, its language and parameters with basic auth', async () => {
+  test('[graphdb-t30] sends the command, its language and parameters with basic auth', async () => {
     const db = await opened();
     reply = { status: 200, body: { result: [{ id: 1 }] } };
     testMatch.same(await db.execute('SELECT FROM V WHERE id = :id', { id: 1 }), {
@@ -146,7 +146,7 @@ describe('[3.1] against a fake server', () => {
     });
   });
 
-  test('[3.1.2] maps the exceptions of the server and the statuses', async () => {
+  test('[graphdb-t31] maps the exceptions of the server and the statuses', async () => {
     const db = await opened('cypher');
     const cases: [unknown, number, abstract new (...args: never[]) => object][] = [
       ['com.arcadedb.exception.DuplicatedKeyException', 503, GraphConstraintError],
@@ -168,7 +168,7 @@ describe('[3.1] against a fake server', () => {
     assert.equal((fake.requests.at(-1)?.body as { language: string }).language, 'cypher');
   });
 
-  test('[3.1.3] a server that cannot be reached stops connect', async () => {
+  test('[graphdb-t32] a server that cannot be reached stops connect', async () => {
     const db = GraphdbArcade.create()
       .configure({ url: 'http://127.0.0.1:1', database: 'kg' })
       .attach();
@@ -177,7 +177,7 @@ describe('[3.1] against a fake server', () => {
     testMatch.like(error.params, { op: 'connect' });
   });
 
-  test('[3.1.4] an unknown language stops the attach', () => {
+  test('[graphdb-t33] an unknown language stops the attach', () => {
     assert.throws(
       () =>
         GraphdbArcade.create()
@@ -187,7 +187,7 @@ describe('[3.1] against a fake server', () => {
     );
   });
 
-  test('[3.1.5] the hook gets the password given in options as a digest, never in clear', async () => {
+  test('[graphdb-t34] the hook gets the password given in options as a digest, never in clear', async () => {
     const key = { id: 'k1', secret: 'hook-key' };
     const events: SourceOpened[] = [];
     const transport = testTool.transport();
@@ -210,7 +210,7 @@ describe('[3.1] against a fake server', () => {
     await db.close();
   });
 
-  test('[3.1.6] a timed-out query or a 408 / 504 is GraphTimeoutError, not unavailable', async () => {
+  test('[graphdb-t35] a timed-out query or a 408 / 504 is GraphTimeoutError, not unavailable', async () => {
     const db = await opened();
     const cases: [unknown, number][] = [
       ['com.arcadedb.exception.TimeoutException', 500],
@@ -226,7 +226,7 @@ describe('[3.1] against a fake server', () => {
     await db.close();
   });
 
-  test('[3.1.7] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
+  test('[graphdb-t36] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
     const db = await opened();
     reply = { status: 0, body: undefined };
     const error = await testTool.rejectionOf(db.execute('RETURN 1'));
@@ -234,7 +234,7 @@ describe('[3.1] against a fake server', () => {
     testMatch.like(error.params, { op: 'execute' });
     await db.close();
   });
-  test('[3.1.8] without an http-client provider, connect fails with a DeveloperError and its fix', async () => {
+  test('[graphdb-t37] without an http-client provider, connect fails with a DeveloperError and its fix', async () => {
     provider.$testClear('http-client');
     try {
       const db = GraphdbArcade.create().configure({ url: fake.url, database: 'kg' }).attach();
@@ -248,7 +248,7 @@ describe('[3.1] against a fake server', () => {
     }
   });
 
-  test('[3.1.9] a timeout of the http-client provider is GraphTimeoutError, a network failure unavailable', () => {
+  test('[graphdb-t38] a timeout of the http-client provider is GraphTimeoutError, a network failure unavailable', () => {
     const db = GraphdbArcade.create().configure({ url: fake.url, database: 'kg' }).attach();
     const late = db.mapError(
       new HttpClientTimeoutError({ method: 'POST', url: fake.url }),
@@ -261,7 +261,7 @@ describe('[3.1] against a fake server', () => {
     testMatch.like(lost.params, { op: 'ping' });
   });
 
-  test('[3.1.10] an ok answer that is no JSON object fails as GraphDatabaseError, never as no rows', async () => {
+  test('[graphdb-t39] an ok answer that is no JSON object fails as GraphDatabaseError, never as no rows', async () => {
     const db = await opened();
     for (const body of ['<html>proxy</html>', '[1, 2]', '"leyyo.core.PlainText"']) {
       reply = { status: 200, body };
@@ -275,7 +275,7 @@ describe('[3.1] against a fake server', () => {
     await db.close();
   });
 
-  test('[3.1.11] integers beyond 2^53 come as exact decimal strings, safe numbers stay numbers', async () => {
+  test('[graphdb-t40] integers beyond 2^53 come as exact decimal strings, safe numbers stay numbers', async () => {
     const db = await opened();
     reply = {
       status: 200,

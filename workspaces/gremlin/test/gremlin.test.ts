@@ -30,13 +30,13 @@ const server = { ...env, url: url ?? '' };
 
 /** Why the plain TinkerGraph skips the writes of the records. */
 const NO_COMPARE_AND_SET =
-  'TinkerGraph has no transactions, so setRecordIf cannot write atomically and refuses (leyyo.graphdb.no-compare-and-set; [2.7.1])';
+  'TinkerGraph has no transactions, so setRecordIf cannot write atomically and refuses (leyyo.graphdb.no-compare-and-set)';
 
 /** A vertex id of the scope: TinkerGraph refuses a second vertex of the same id. */
 const vertexId = (scope: string, id: number): number =>
   (Number(scope.split('x')[1] ?? '0') % 1_000_000) * 1000 + id;
 
-describe.skipIf(url === undefined)('[2] Gremlin server', () => {
+describe.skipIf(url === undefined)('Gremlin server', () => {
   graphSuite(2, {
     attach: (name) => GraphdbGremlin.create(name).configure(server).attach(),
     dialect: {
@@ -79,8 +79,8 @@ describe.skipIf(url === undefined)('[2] Gremlin server', () => {
     },
   });
 
-  describe('[2.7] records without transactions', () => {
-    test('[2.7.1] setRecordIf is a developer error and writes nothing; getRecord still reads', async () => {
+  describe('records without transactions', () => {
+    test('[graphdb-t100] setRecordIf is a developer error and writes nothing; getRecord still reads', async () => {
       const db = GraphdbGremlin.create(`records-2-${String(Date.now())}`)
         .configure(server)
         .attach();
@@ -108,7 +108,7 @@ describe.skipIf(url === undefined)('[2] Gremlin server', () => {
 const txEnv = testTool.envOf('GRAPHDB_GREMLIN_TX');
 const txServer = { ...txEnv, url: txEnv['url'] ?? '' };
 
-describe.skipIf(txEnv['url'] === undefined)('[4] Gremlin server with transactions', () => {
+describe.skipIf(txEnv['url'] === undefined)('Gremlin server with transactions', () => {
   graphSuite(4, {
     attach: (name) => GraphdbGremlin.create(name).configure(txServer).attach(),
     dialect: {
@@ -144,8 +144,8 @@ describe.skipIf(txEnv['url'] === undefined)('[4] Gremlin server with transaction
     },
   });
 
-  describe('[4.7] records with transactions', () => {
-    test('[4.7.1] a guard removed from the graph is added again by the next write', async () => {
+  describe('records with transactions', () => {
+    test('[graphdb-t101] a guard removed from the graph is added again by the next write', async () => {
       const db = GraphdbGremlin.create(`records-4-${String(Date.now())}`)
         .configure(txServer)
         .attach();
@@ -170,7 +170,7 @@ describe.skipIf(txEnv['url'] === undefined)('[4] Gremlin server with transaction
   });
 });
 
-describe('[3.1] error mapping', () => {
+describe('error mapping', () => {
   afterEach(() => {
     graphs.$testReset();
   });
@@ -179,7 +179,7 @@ describe('[3.1] error mapping', () => {
   const responseError = (statusCode: number, message = 'failed'): Error =>
     Object.assign(new Error(message), { statusCode });
 
-  test('[3.1.1] maps the status codes and the messages of the providers', () => {
+  test('[graphdb-t102] maps the status codes and the messages of the providers', () => {
     const db = GraphdbGremlin.create().configure({ url: 'ws://localhost:8182/gremlin' }).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [responseError(597, 'Vertex with id already exists: 1'), GraphConstraintError],
@@ -207,13 +207,13 @@ describe('[3.1] error mapping', () => {
     }
   });
 
-  test('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[graphdb-t103] a server that cannot be reached stops connect', async () => {
     const db = GraphdbGremlin.create().configure({ url: 'ws://127.0.0.1:1/gremlin' }).attach();
     await assert.rejects(db.connect(), GraphUnavailableError);
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.1.3] the status decides first; a script error is never a conflict for a word in it', () => {
+  test('[graphdb-t104] the status decides first; a script error is never a conflict for a word in it', () => {
     const db = GraphdbGremlin.create().configure({ url: 'ws://localhost:8182/gremlin' }).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [responseError(597, 'No such property: lock for class: Script1'), GraphQueryError],
@@ -231,7 +231,7 @@ describe('[3.1] error mapping', () => {
   });
 });
 
-describe('[3.2] sessions without a server', () => {
+describe('sessions without a server', () => {
   afterEach(() => {
     graphs.$testReset();
     vi.restoreAllMocks();
@@ -253,7 +253,7 @@ describe('[3.2] sessions without a server', () => {
     return { db, opens, closes };
   }
 
-  test('[3.2.1] a session that cannot open is closed', async () => {
+  test('[graphdb-t105] a session that cannot open is closed', async () => {
     const { db, opens, closes } = await opened(() => Promise.resolve(resultOf(true)));
     const sessions: unknown[] = [];
     opens.mockImplementation(function (this: unknown) {
@@ -269,7 +269,7 @@ describe('[3.2] sessions without a server', () => {
     assert.ok(closes.mock.contexts.includes(sessions[0]));
   });
 
-  test('[3.2.2] a network failure of the transactions question is not kept; an answer is', async () => {
+  test('[graphdb-t106] a network failure of the transactions question is not kept; an answer is', async () => {
     let calls = 0;
     const { db } = await opened((script) => {
       if (script.startsWith('graph.features()')) {
@@ -296,12 +296,12 @@ describe('[3.2] sessions without a server', () => {
   });
 });
 
-describe.skipIf(txEnv['url'] === undefined)('[5.1] sessions', () => {
+describe.skipIf(txEnv['url'] === undefined)('sessions', () => {
   afterEach(() => {
     graphs.$testReset();
   });
 
-  test('[5.1.1] a write of a transaction is seen inside it, outside only once committed', async () => {
+  test('[graphdb-t107] a write of a transaction is seen inside it, outside only once committed', async () => {
     const db = GraphdbGremlin.create('gremlin-tx-isolation').configure(txServer).attach();
     await db.connect();
     const label = `iso${String(Date.now())}`;
@@ -322,7 +322,7 @@ describe.skipIf(txEnv['url'] === undefined)('[5.1] sessions', () => {
   });
 });
 
-describe('[3.3] request timeout', () => {
+describe('request timeout', () => {
   afterEach(() => {
     graphs.$testReset();
     config.$testReset();
@@ -331,7 +331,7 @@ describe('[3.3] request timeout', () => {
 
   const never = (): Promise<never> => new Promise<never>(() => undefined);
 
-  test('[3.3.1] GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS is 60000 by default and read from the config', () => {
+  test('[graphdb-t108] GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS is 60000 by default and read from the config', () => {
     assert.equal(GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS, 60_000);
     config.load({ sources: [testTool.source({ GRAPHDB_GREMLIN_URL: 'ws://db:8182/gremlin' })] });
     assert.equal(config.get(GraphdbGremlinConfig).requestTimeoutMs, 60_000);
@@ -347,7 +347,7 @@ describe('[3.3] request timeout', () => {
     assert.equal(config.get(GraphdbGremlinConfig).requestTimeoutMs, 250);
   });
 
-  test('[3.3.2] a request without an answer fails in time with GraphTimeoutError; the client is replaced', async () => {
+  test('[graphdb-t109] a request without an answer fails in time with GraphTimeoutError; the client is replaced', async () => {
     const proto = gremlin.driver.Client.prototype;
     vi.spyOn(proto, 'open').mockResolvedValue(undefined);
     const closes = vi.spyOn(proto, 'close').mockResolvedValue(undefined);
@@ -375,7 +375,7 @@ describe('[3.3] request timeout', () => {
     assert.equal(submits.mock.contexts[0], db.native);
   });
 
-  test('[3.3.3] the ping, the transactions question and a commit are bounded too', async () => {
+  test('[graphdb-t110] the ping, the transactions question and a commit are bounded too', async () => {
     const proto = gremlin.driver.Client.prototype;
     vi.spyOn(proto, 'open').mockResolvedValue(undefined);
     vi.spyOn(proto, 'close').mockResolvedValue(undefined);
@@ -402,7 +402,7 @@ describe('[3.3] request timeout', () => {
     );
   });
 
-  test('[3.3.4] the request timeout is never shorter than queryTimeoutMs and 5 seconds; 0 is off', async () => {
+  test('[graphdb-t111] the request timeout is never shorter than queryTimeoutMs and 5 seconds; 0 is off', async () => {
     const proto = gremlin.driver.Client.prototype;
     vi.spyOn(proto, 'open').mockResolvedValue(undefined);
     vi.spyOn(proto, 'close').mockResolvedValue(undefined);
@@ -435,7 +435,7 @@ describe('[3.3] request timeout', () => {
     assert.equal(await outcome(off), 'waiting');
   });
 
-  test('[3.3.5] opening on a server that never answers the handshake fails in time', async () => {
+  test('[graphdb-t112] opening on a server that never answers the handshake fails in time', async () => {
     const sockets = new Set<Socket>();
     const server = createServer((socket) => {
       sockets.add(socket);
@@ -463,7 +463,7 @@ describe('[3.3] request timeout', () => {
     }
   });
 
-  test('[3.3.6] the server stops a script before the client gives up: queryTimeoutMs, else the request timeout less a grace', async () => {
+  test('[graphdb-t113] the server stops a script before the client gives up: queryTimeoutMs, else the request timeout less a grace', async () => {
     const proto = gremlin.driver.Client.prototype;
     vi.spyOn(proto, 'open').mockResolvedValue(undefined);
     vi.spyOn(proto, 'close').mockResolvedValue(undefined);
@@ -487,7 +487,7 @@ describe('[3.3] request timeout', () => {
     assert.equal(await evaluationOf({ requestTimeoutMs: 0 }), undefined);
   });
 
-  test('[3.3.7] a request timeout out of its range is refused at the open', async () => {
+  test('[graphdb-t114] a request timeout out of its range is refused at the open', async () => {
     const db = GraphdbGremlin.create()
       .configure({ url: 'ws://127.0.0.1:1/gremlin', requestTimeoutMs: -1 })
       .attach();

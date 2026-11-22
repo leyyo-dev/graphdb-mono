@@ -58,7 +58,7 @@ graphSuite(6, {
 const names = (nodes: readonly MemoryNode[] | undefined): unknown[] =>
   (nodes ?? []).map((n) => n.properties['name']);
 
-describe('[6.4] memory graph', () => {
+describe('memory graph', () => {
   let db: GraphdbMemory;
   let graph: MemoryGraph;
 
@@ -87,7 +87,7 @@ describe('[6.4] memory graph', () => {
     return ids;
   }
 
-  test('[6.4.1] attaches without .configure(...), opens with the host and keeps its graph over a close', async () => {
+  test('[graphdb-t78] attaches without .configure(...), opens with the host and keeps its graph over a close', async () => {
     assert.equal(db.isConnected, true);
     graph.addNode('Person', { name: 'Ada' });
     await db.close();
@@ -95,14 +95,14 @@ describe('[6.4] memory graph', () => {
     testMatch.same(names(db.native.findNodes()), ['Ada']);
   });
 
-  test('[6.4.2] refuses every query with a developer error', async () => {
+  test('[graphdb-t79] refuses every query with a developer error', async () => {
     assert.equal(
       await testTool.rejectionCodeOf(db.execute('MATCH (n) RETURN n')),
       'leyyo.graphdb.memory.no-query',
     );
   });
 
-  test('[6.4.3] finds nodes by label and properties, and gives copies', () => {
+  test('[graphdb-t80] finds nodes by label and properties, and gives copies', () => {
     const ada = graph.addNode(['Person', 'Admin'], { name: 'Ada', tags: ['a'] });
     graph.addNode('Person', { name: 'Bob', tags: ['b'] });
     graph.addNode('City', { name: 'Ankara' });
@@ -115,7 +115,7 @@ describe('[6.4] memory graph', () => {
     assert.throws(() => graph.getNode('n999'), GraphQueryError);
   });
 
-  test('[6.4.4] updates and removes properties, and removes a node with its edges', () => {
+  test('[graphdb-t81] updates and removes properties, and removes a node with its edges', () => {
     const ids = people();
     const bob = ids['Bob'] ?? '';
     testMatch.same(graph.updateNode(bob, { age: 30, name: undefined }).properties, { age: 30 });
@@ -127,7 +127,7 @@ describe('[6.4] memory graph', () => {
     );
   });
 
-  test('[6.4.5] finds and updates edges', () => {
+  test('[graphdb-t82] finds and updates edges', () => {
     const ids = people();
     const [knows] = graph.findEdges({ from: ids['Ada'] ?? '', where: { since: 2020 } });
     assert.equal(knows?.to, ids['Bob']);
@@ -137,7 +137,7 @@ describe('[6.4] memory graph', () => {
     assert.throws(() => graph.addEdge('KNOWS', ids['Ada'] ?? '', 'n999'), GraphQueryError);
   });
 
-  test('[6.4.6] gives neighbors by type and direction', () => {
+  test('[graphdb-t83] gives neighbors by type and direction', () => {
     const ids = people();
     const ada = ids['Ada'] ?? '';
     testMatch.same(names(graph.neighbors(ada)), ['Bob', 'Eve']);
@@ -152,7 +152,7 @@ describe('[6.4] memory graph', () => {
     );
   });
 
-  test('[6.4.7] traverses up to a depth, nearest first, each node once', () => {
+  test('[graphdb-t84] traverses up to a depth, nearest first, each node once', () => {
     const ids = people();
     const ada = ids['Ada'] ?? '';
     testMatch.same(names(graph.traverse(ada, { maxDepth: 2, type: 'KNOWS' })), [
@@ -164,7 +164,7 @@ describe('[6.4] memory graph', () => {
     assert.throws(() => graph.traverse(ada, { maxDepth: 0 }), GraphQueryError);
   });
 
-  test('[6.4.8] finds a shortest path, or none', () => {
+  test('[graphdb-t85] finds a shortest path, or none', () => {
     const ids = people();
     const id = (name: string): string => ids[name] ?? '';
     testMatch.same(names(graph.shortestPath(id('Ada'), id('Dan'))), ['Ada', 'Bob', 'Cem', 'Dan']);
@@ -173,7 +173,7 @@ describe('[6.4] memory graph', () => {
     testMatch.same(names(graph.shortestPath(id('Ada'), id('Ada'))), ['Ada']);
   });
 
-  test('[6.4.9] keeps unique constraints of a label', () => {
+  test('[graphdb-t86] keeps unique constraints of a label', () => {
     graph.addNode('Person', { email: 'a@x' });
     graph.addUnique('Person', 'email');
     const bob = graph.addNode('Person', { email: 'b@x' });

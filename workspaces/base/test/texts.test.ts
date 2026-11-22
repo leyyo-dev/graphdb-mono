@@ -17,8 +17,8 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 // Every exported error class and literal value has an en text (the leyyo `txt` rule).
 const texts = en as Record<string, Record<string, string> | undefined>;
 
-describe('[2.1] en texts', () => {
-  test('[2.1.1] every error class has a text', () => {
+describe('en texts', () => {
+  test('[graphdb-t88] every error class has a text', () => {
     const errors = texts['leyyo.graphdb.error'] ?? {};
     const classes = [
       GraphAuthenticationError,
@@ -36,7 +36,7 @@ describe('[2.1] en texts', () => {
     testMatch.same(Object.keys(errors).sort(), classes.map((c) => c.name).sort());
   });
 
-  test('[2.1.2] every value of MemoryDirection has a text', () => {
+  test('[graphdb-t89] every value of MemoryDirection has a text', () => {
     const values = texts['leyyo.graphdb.MemoryDirection'] ?? {};
     for (const value of MemoryDirectionItems) {
       assert.equal(typeof values[value], 'string', value);

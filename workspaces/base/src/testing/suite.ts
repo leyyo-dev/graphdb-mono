@@ -53,7 +53,7 @@ export interface GraphSuiteTarget {
   /** How the suite works on the database. */
   readonly dialect: GraphSuiteDialect;
   /**
-   * Tests the target cannot pass, by their id within the file (`'6.1'` for `[2.6.1]`), with the
+   * Tests the target cannot pass, by the key the suite gives them (`'6.1'`), with the
    * reason; for databases that differ (a Gremlin Server without transactions writes no records).
    * They are skipped.
    */
@@ -86,8 +86,8 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     }
   });
 
-  describe(`[${n}.1] execute`, () => {
-    test(`[${n}.1.1] adds records`, async () => {
+  describe(`execute`, () => {
+    test(`[graphdb-t42] adds records`, async () => {
       await dialect.insert(db, scope, { id: 1, name: 'one' });
       await dialect.insert(db, scope, { id: 2, name: 'two' });
       testMatch.same(await dialect.selectAll(db, scope), [
@@ -96,7 +96,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
       ]);
     });
 
-    test(`[${n}.1.2] changes a record`, async () => {
+    test(`[graphdb-t43] changes a record`, async () => {
       await dialect.rename(db, scope, { id: 2, name: 'second' });
       testMatch.same(await dialect.selectAll(db, scope), [
         { id: 1, name: 'one' },
@@ -104,14 +104,14 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
       ]);
     });
 
-    test(`[${n}.1.3] answers the ping`, async () => {
+    test(`[graphdb-t44] answers the ping`, async () => {
       await assert.doesNotReject(db.ping());
     });
   });
 
-  describe(`[${n}.2] errors`, () => {
+  describe(`errors`, () => {
     test.skipIf(!dialect.hasConstraints)(
-      `[${n}.2.1] a second record of the same id is GraphConstraintError`,
+      `[graphdb-t45] a second record of the same id is GraphConstraintError`,
       async () => {
         await assert.rejects(
           dialect.insert(db, scope, { id: 1, name: 'again' }),
@@ -121,7 +121,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     );
 
     test.skipIf(dialect.wrong === undefined)(
-      `[${n}.2.2] a wrong query is GraphQueryError naming the connection and the operation`,
+      `[graphdb-t46] a wrong query is GraphQueryError naming the connection and the operation`,
       async () => {
         const error = await db.execute(dialect.wrong ?? '').then(
           () => undefined,
@@ -136,11 +136,11 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     );
   });
 
-  describe(`[${n}.5] transactions`, () => {
+  describe(`transactions`, () => {
     const { transaction } = dialect;
 
     test.skipIf(transaction === false)(
-      `[${n}.5.1] the queries of a transaction are committed together when its work ends`,
+      `[graphdb-t47] the queries of a transaction are committed together when its work ends`,
       async () => {
         const answer = await db.transaction(
           async (tx) => {
@@ -157,7 +157,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     );
 
     test.skipIf(transaction === false)(
-      `[${n}.5.2] a work that throws rolls every query back, and its error comes out`,
+      `[graphdb-t48] a work that throws rolls every query back, and its error comes out`,
       async () => {
         const failure = await db
           .transaction(
@@ -178,7 +178,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     );
 
     test.skipIf(transaction !== false)(
-      `[${n}.5.3] a database without transactions refuses one with a developer error`,
+      `[graphdb-t49] a database without transactions refuses one with a developer error`,
       async () => {
         await assert.rejects(
           db.transaction(() => Promise.resolve(1)),
@@ -188,13 +188,13 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     );
   });
 
-  describe(`[${n}.3] connection`, () => {
-    test(`[${n}.3.1] gives the native client while open`, () => {
+  describe(`connection`, () => {
+    test(`[graphdb-t50] gives the native client while open`, () => {
       assert.equal(db.isConnected, true);
       assert.notEqual(db.native, undefined);
     });
 
-    test(`[${n}.3.2] a closed connection runs nothing and has no native client`, async () => {
+    test(`[graphdb-t51] a closed connection runs nothing and has no native client`, async () => {
       const other = target.attach(`suite-${n}-${suffix}-closed`);
       await other.connect();
       await other.close();
@@ -205,7 +205,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     });
   });
 
-  describe(`[${n}.6] records`, () => {
+  describe(`records`, () => {
     // The lease of a migration run of Velo's catalog graph, under a key of this run only.
     const key = (name: string): string => `suite:${suffix}:${name}`;
     /** `test`, skipped for a gap of the target. */
@@ -216,7 +216,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
       };
 
     at('6.1')(
-      `[${n}.6.1] a missing record is written once; a second taker is refused`,
+      `[graphdb-t52] a missing record is written once; a second taker is refused`,
       async () => {
         const lease = key('lease-1');
         assert.equal(await db.getRecord(lease), undefined);
@@ -228,7 +228,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
     );
 
     at('6.2')(
-      `[${n}.6.2] a record is written from the value read; a stale value is refused`,
+      `[graphdb-t53] a record is written from the value read; a stale value is refused`,
       async () => {
         const lease = key('lease-2');
         await db.setRecordIf(lease, undefined, 'pod-a|100');
@@ -239,7 +239,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
       },
     );
 
-    at('6.3')(`[${n}.6.3] a record is removed only while it holds the value`, async () => {
+    at('6.3')(`[graphdb-t54] a record is removed only while it holds the value`, async () => {
       const lease = key('lease-3');
       await db.setRecordIf(lease, undefined, 'pod-a');
       assert.equal(await db.setRecordIf(lease, 'pod-b', undefined), false);
@@ -249,7 +249,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
       assert.equal(await db.setRecordIf(lease, 'pod-a', undefined), false);
     });
 
-    at('6.4')(`[${n}.6.4] of many takers at once, one wins`, async () => {
+    at('6.4')(`[graphdb-t55] of many takers at once, one wins`, async () => {
       const lease = key('lease-4');
       const won = await Promise.all(
         ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((pod) => db.setRecordIf(lease, undefined, pod)),
@@ -260,7 +260,7 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
       await db.setRecordIf(lease, holder, undefined);
     });
 
-    at('6.5')(`[${n}.6.5] a key that is no plain text is a developer error`, async () => {
+    at('6.5')(`[graphdb-t56] a key that is no plain text is a developer error`, async () => {
       await assert.rejects(
         db.getRecord('lease 1'),
         (e: unknown) =>

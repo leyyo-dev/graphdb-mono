@@ -58,6 +58,8 @@ the library's own client. A shared API would have been the weakest of seven lang
 2 of `design.md`). Memgraph builds on the Neo4j driver, so one copy of `neo4j-driver` serves
 both.
 
+**graphdb-u10**
+
 ## One set of errors for every graph library (2026-11-07)
 
 **Situation.** `neo4j-driver` throws `Neo4jError` with codes like
@@ -101,6 +103,8 @@ and `GraphDatabaseError`. Errors thrown by calls on `native` are turned into the
 Throttling is a 429 in every Leyyo package (decision 13), never a timeout, so retries and alerts
 read it the same way everywhere.
 
+**graphdb-u11**
+
 ## Transactions in one shape (2026-11-11)
 
 **Situation.** Moving an edge from one node to another takes two queries that must both happen or
@@ -133,6 +137,8 @@ await social.transaction(
 - A query run after the work ended is a developer error (`leyyo.graphdb.transaction-ended`), so a
   forgotten `await` is found at once.
 - An error of the work never marks the connection down; only the database's own failures do.
+
+**graphdb-u12**
 
 ## A shared suite every driver passes, and a memory graph for tests (2026-11-07)
 
@@ -178,6 +184,8 @@ graphSuite(2, {
 none: its `execute` refuses every query with a developer error. It is the data structure for tests,
 not a fake Cypher engine (decision 10).
 
+**graphdb-u13**
+
 ## AWS Neptune with IAM (2026-11-07)
 
 **Situation.** Neptune with IAM authentication expects every openCypher request signed with SigV4,
@@ -208,6 +216,8 @@ GraphdbNeptune.create().configure({ url, isIam: true, region: 'eu-west-1' }).att
 (todo [1], `acc`). Gremlin on Neptune works through `@leyyo/graphdb-gremlin` without IAM; signing
 its WebSocket handshake is planned (todo [3], `acc`).
 
+**graphdb-u14**
+
 ## Neo4j integers read whole (2026-11-16)
 
 **Situation.** Neo4j stores 64-bit integers. `neo4j-driver` returns them as `Integer` objects by
@@ -226,6 +236,8 @@ digits (as the Dgraph driver does); a safe integer parameter is sent as an `Inte
 
 - `LIMIT $n` and arithmetic on counts just work.
 - No silent loss of digits in large ids.
+
+**graphdb-u15**
 
 ## Health checks, metrics and hooks per connection (2026-11-07, 2026-11-16)
 
@@ -246,6 +258,8 @@ closed (`graphdb.opened`, `graphdb.closed`), with the secrets of the config as d
 - Nothing to write per driver or per connection; `@leyyo/app-infra` exposes them when imported.
 - The labels never hold a query, its parameters or node ids, so the metrics stay small and safe.
 
+**graphdb-u16**
+
 ## Dgraph writes in `execute` (planned, todo [5])
 
 **Situation.** Dgraph's `execute` runs read-only DQL queries today; mutations, upserts and schema
@@ -254,6 +268,8 @@ changes go through `native` (dgraph-js's own client).
 **Planned.** `execute` will run and commit an upsert block, and `transaction` will use
 `newTxn()`, so Dgraph joins the transaction shape of the other drivers.
 
+**graphdb-u17**
+
 ## Large answers as streams (planned, todo [6])
 
 **Situation.** `execute` collects every row of an answer into `rows`. A query over a large part
@@ -261,6 +277,8 @@ of the graph holds it all in memory.
 
 **Planned.** Answers as a stream, on each library's own streaming (Neo4j `session.run`, ArangoDB
 cursor batches, Gremlin `client.stream`).
+
+**graphdb-u18**
 
 ## Locks across processes in the graph: `getRecord` and `setRecordIf` (2026-11-20)
 
@@ -281,6 +299,8 @@ update in AQL, an upsert block in Dgraph, `UPDATE ... WHERE` in ArcadeDB, a tran
 the lease of `@leyyo/graphdb-migrate` is built on it. A Gremlin Server without transactions refuses
 it plainly (`leyyo.graphdb.no-compare-and-set`) instead of pretending.
 
+**graphdb-u19**
+
 ## Migrations and seeds of a graph database: `@leyyo/graphdb-migrate` (2026-11-20)
 
 **Situation.** The catalog graph needs a unique constraint on brands, an index on product names and
@@ -300,9 +320,13 @@ records, `leyyo migrate graphdb --neo4j`, `GRAPHDB_MIGRATE_ON_START` (`leyyo sta
 common format would be a language of its own. The lease needed an atomic write the base did not
 have, so every driver got one in its own language.
 
+**graphdb-u20**
+
 ## At parity with NestJS
 
 - **The library's own client.** `native` gives the driver of the library (neo4j-driver's
   `Driver`, arangojs's `Database`, ...), as a hand-written Nest provider would.
 - **Several named connections.** Possible in Nest with one injection token per connection; Leyyo
   names them in `create(name)` and reads their config keys from the name.
+
+**graphdb-u21**

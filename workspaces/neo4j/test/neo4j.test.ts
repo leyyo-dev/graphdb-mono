@@ -22,7 +22,7 @@ const env = testTool.envOf('GRAPHDB_NEO4J');
 const url = env['url'];
 const server = { ...env, url: url ?? '' };
 
-describe.skipIf(url === undefined)('[2] Neo4j server', () => {
+describe.skipIf(url === undefined)('Neo4j server', () => {
   graphSuite(2, {
     attach: (name) => GraphdbNeo4j.create(name).configure(server).attach(),
     dialect: {
@@ -53,12 +53,12 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
     },
   });
 
-  describe('[2.4] parameters', () => {
+  describe('parameters', () => {
     afterEach(() => {
       graphs.$testReset();
     });
 
-    test('[2.4.1] an integer parameter is an Integer: LIMIT $limit works, a fraction stays a Float', async () => {
+    test('[graphdb-t127] an integer parameter is an Integer: LIMIT $limit works, a fraction stays a Float', async () => {
       const db = GraphdbNeo4j.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ i: number }>(
@@ -77,7 +77,7 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
       await db.close();
     });
 
-    test('[2.4.2] the server stops a query after queryTimeoutMs; the client hears GraphTimeoutError before its own limit', async () => {
+    test('[graphdb-t128] the server stops a query after queryTimeoutMs; the client hears GraphTimeoutError before its own limit', async () => {
       const db = GraphdbNeo4j.create('slow')
         .configure({ ...server, queryTimeoutMs: 1500 })
         .attach();
@@ -100,7 +100,7 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
       await db.close();
     }, 15_000);
 
-    test('[2.4.3] integers are read whole: safe ones as numbers, beyond 2^53 as text; date fields stay numbers', async () => {
+    test('[graphdb-t129] integers are read whole: safe ones as numbers, beyond 2^53 as text; date fields stay numbers', async () => {
       const db = GraphdbNeo4j.create('integers').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute(
@@ -122,7 +122,7 @@ describe.skipIf(url === undefined)('[2] Neo4j server', () => {
   });
 });
 
-describe('[3.1] error mapping', () => {
+describe('error mapping', () => {
   afterEach(() => {
     graphs.$testReset();
   });
@@ -131,7 +131,7 @@ describe('[3.1] error mapping', () => {
   const neo4jError = (code: string, message = 'failed'): Error =>
     Object.assign(new Error(message), { code });
 
-  test('[3.1.1] maps the codes of the server and of the driver', () => {
+  test('[graphdb-t130] maps the codes of the server and of the driver', () => {
     const db = GraphdbNeo4j.create().configure({ url: 'neo4j://localhost' }).attach();
     const cases: [string, abstract new (...args: never[]) => object][] = [
       ['Neo.ClientError.Schema.ConstraintValidationFailed', GraphConstraintError],
@@ -151,7 +151,7 @@ describe('[3.1] error mapping', () => {
     assert.ok(db.mapError(new Error('no code')) instanceof GraphDatabaseError);
   });
 
-  test('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[graphdb-t131] a server that cannot be reached stops connect', async () => {
     const db = GraphdbNeo4j.create()
       .configure({ url: 'bolt://127.0.0.1:1', user: 'x', password: 'x', connectTimeoutMs: 1000 })
       .attach();
@@ -159,7 +159,7 @@ describe('[3.1] error mapping', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.1.3] a timed-out query, a refused grant and a transient error of one query are not unavailable', () => {
+  test('[graphdb-t132] a timed-out query, a refused grant and a transient error of one query are not unavailable', () => {
     const db = GraphdbNeo4j.create().configure({ url: 'neo4j://localhost' }).attach();
     const cases: [string, abstract new (...args: never[]) => object][] = [
       ['Neo.ClientError.Transaction.TransactionTimedOut', GraphTimeoutError],
@@ -178,14 +178,14 @@ describe('[3.1] error mapping', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     graphs.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the main connection reads GRAPHDB_NEO4J_*, another name its own keys', () => {
+  test('[graphdb-t133] the main connection reads GRAPHDB_NEO4J_*, another name its own keys', () => {
     vi.stubEnv('GRAPHDB_NEO4J_URL', 'neo4j://db:7687');
     vi.stubEnv('GRAPHDB_NEO4J_POOL_MAX', '20');
     vi.stubEnv('GRAPHDB_NEO4J_SOCIAL_URL', 'neo4j://social:7687');
@@ -201,13 +201,13 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] parameters', () => {
+describe('parameters', () => {
   afterEach(() => {
     graphs.$testReset();
     vi.restoreAllMocks();
   });
 
-  test('[3.3.1] safe integers are sent as Integers, in arrays and objects too; other values stay', async () => {
+  test('[graphdb-t134] safe integers are sent as Integers, in arrays and objects too; other values stay', async () => {
     const sent: unknown[] = [];
     const session = {
       run: (_query: string, params: unknown) => {
@@ -248,7 +248,7 @@ describe('[3.3] parameters', () => {
   });
 });
 
-describe('[3.4] client limit', () => {
+describe('client limit', () => {
   afterEach(() => {
     graphs.$testReset();
     vi.restoreAllMocks();
@@ -290,7 +290,7 @@ describe('[3.4] client limit', () => {
     return { driver: driver as unknown as ReturnType<typeof neo4j.driver>, runs, closes };
   }
 
-  test('[3.4.1] a query without an answer fails after its limit and a grace; the driver is replaced', async () => {
+  test('[graphdb-t135] a query without an answer fails after its limit and a grace; the driver is replaced', async () => {
     const lost = fakeDriver(true);
     const fresh = fakeDriver(false);
     vi.spyOn(neo4j, 'driver').mockReturnValueOnce(lost.driver).mockReturnValueOnce(fresh.driver);
@@ -313,7 +313,7 @@ describe('[3.4] client limit', () => {
     await db.close();
   });
 
-  test('[3.4.2] a transaction step without an answer fails in time and is not waited for again', async () => {
+  test('[graphdb-t136] a transaction step without an answer fails in time and is not waited for again', async () => {
     const lost = fakeDriver(true);
     const fresh = fakeDriver(false);
     vi.spyOn(neo4j, 'driver').mockReturnValueOnce(lost.driver).mockReturnValueOnce(fresh.driver);
@@ -332,7 +332,7 @@ describe('[3.4] client limit', () => {
   });
 });
 
-describe('[3.5] integers of the rows', () => {
+describe('integers of the rows', () => {
   afterEach(() => {
     graphs.$testReset();
     vi.restoreAllMocks();
@@ -360,7 +360,7 @@ describe('[3.5] integers of the rows', () => {
 
   const { Node, Relationship, Date: CypherDate, Point } = neo4j.types;
 
-  test('[3.5.1] safe integers come as numbers, larger and smaller ones as text, in lists, maps and graph values', async () => {
+  test('[graphdb-t137] safe integers come as numbers, larger and smaller ones as text, in lists, maps and graph values', async () => {
     const configs: unknown[] = [];
     const big = neo4j.int('9007199254740993');
     vi.spyOn(neo4j, 'driver').mockImplementation(
@@ -413,7 +413,7 @@ describe('[3.5] integers of the rows', () => {
     await db.close();
   });
 
-  test('[3.5.2] temporal and spatial values keep their class with number fields, frozen as before', async () => {
+  test('[graphdb-t138] temporal and spatial values keep their class with number fields, frozen as before', async () => {
     vi.spyOn(neo4j, 'driver').mockImplementation(
       rowDriver(
         {
@@ -440,7 +440,7 @@ describe('[3.5] integers of the rows', () => {
     await db.close();
   });
 
-  test('[3.5.3] .native({ disableLosslessIntegers: false }) keeps the Integers; true is passed on', async () => {
+  test('[graphdb-t139] .native({ disableLosslessIntegers: false }) keeps the Integers; true is passed on', async () => {
     const configs: unknown[] = [];
     vi.spyOn(neo4j, 'driver').mockImplementation(rowDriver({ big: neo4j.int(5) }, configs));
     const db = GraphdbNeo4j.create('kept')

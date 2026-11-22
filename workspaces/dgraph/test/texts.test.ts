@@ -7,8 +7,8 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 // classes of its own.
 const texts = en as Record<string, Record<string, string> | undefined>;
 
-describe('[4.1] en texts', () => {
-  test('[4.1.1] every value of DgraphSslMode has a text', () => {
+describe('en texts', () => {
+  test('[graphdb-t99] every value of DgraphSslMode has a text', () => {
     const values = texts['leyyo.graphdb.dgraph.DgraphSslMode'] ?? {};
     for (const value of DgraphSslModeItems) {
       assert.equal(typeof values[value], 'string', value);

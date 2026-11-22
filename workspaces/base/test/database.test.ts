@@ -22,8 +22,8 @@ afterEach(() => {
   graphs.$testReset();
 });
 
-describe('[3.1] pool', () => {
-  test('[3.1.3] gets a connection typed by its class, and checks the class', () => {
+describe('pool', () => {
+  test('[graphdb-t57] gets a connection typed by its class, and checks the class', () => {
     const main = FakeDatabase.create('main').configure(URL).attach();
     assert.equal(graphs.get(FakeDatabase, 'main'), main);
     assert.equal(
@@ -33,8 +33,8 @@ describe('[3.1] pool', () => {
   });
 });
 
-describe('[3.2] setup', () => {
-  test('[3.2.2] .configure() is called once and is required', () => {
+describe('setup', () => {
+  test('[graphdb-t58] .configure() is called once and is required', () => {
     assert.equal(
       testTool.codeOf(() => FakeDatabase.create('a').configure(URL).configure(URL)),
       'leyyo.core.setup.repeated-option',
@@ -46,8 +46,8 @@ describe('[3.2] setup', () => {
   });
 });
 
-describe('[3.3] host', () => {
-  test('[3.3.3] a connection that cannot open stops the bootstrap with a mapped error', async () => {
+describe('host', () => {
+  test('[graphdb-t59] a connection that cannot open stops the bootstrap with a mapped error', async () => {
     const db = FakeDatabase.create('broken').configure(URL).attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new GraphHost().connect());
@@ -58,7 +58,7 @@ describe('[3.3] host', () => {
     });
   });
 
-  test('[3.3.4] close waits for an open in flight and closes its client; a second connect shares it', async () => {
+  test('[graphdb-t60] close waits for an open in flight and closes its client; a second connect shares it', async () => {
     const db = FakeDatabase.create('slow').configure(URL).attach();
     let release = (): void => undefined;
     db.openGate = new Promise((resolve) => {
@@ -74,7 +74,7 @@ describe('[3.3] host', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.3.5] an open over the query ceiling fails with GraphTimeoutError; its late client is closed', async () => {
+  test('[graphdb-t61] an open over the query ceiling fails with GraphTimeoutError; its late client is closed', async () => {
     const db = FakeDatabase.create('stuck')
       .configure({ ...URL, queryTimeoutMs: 20 })
       .attach();
@@ -93,7 +93,7 @@ describe('[3.3] host', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.3.6] a connection that fails to close is logged as a warning; the others still close', async () => {
+  test('[graphdb-t62] a connection that fails to close is logged as a warning; the others still close', async () => {
     const one = FakeDatabase.create('one').configure(URL).attach();
     const two = FakeDatabase.create('two').configure(URL).attach();
     const host = new GraphHost();
@@ -116,8 +116,8 @@ describe('[3.3] host', () => {
   });
 });
 
-describe('[3.4] execute and errors', () => {
-  test('[3.4.1] passes the query and its parameters to the driver', async () => {
+describe('execute and errors', () => {
+  test('[graphdb-t63] passes the query and its parameters to the driver', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
     await db.connect();
     db.native.next = [{ id: 1 }];
@@ -128,7 +128,7 @@ describe('[3.4] execute and errors', () => {
     ]);
   });
 
-  test('[3.4.2] runs nothing before connect', async () => {
+  test('[graphdb-t64] runs nothing before connect', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
     await assert.rejects(db.execute('RETURN 1'), GraphUnavailableError);
     await assert.rejects(db.ping(), GraphUnavailableError);
@@ -138,7 +138,7 @@ describe('[3.4] execute and errors', () => {
     );
   });
 
-  test('[3.4.3] maps the errors of the library, the original as the cause', async () => {
+  test('[graphdb-t65] maps the errors of the library, the original as the cause', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
     await db.connect();
     const original = fakeLibraryError('constraint', 'already exists', 'uq_id');
@@ -153,28 +153,28 @@ describe('[3.4] execute and errors', () => {
     assert.ok(error.$causes.includes(original));
   });
 
-  test('[3.4.4] a conflict is GraphConflictError with the operation the caller gives', () => {
+  test('[graphdb-t66] a conflict is GraphConflictError with the operation the caller gives', () => {
     const db = FakeDatabase.create().configure(URL).attach();
     const error = db.mapError(fakeLibraryError('conflict', 'deadlock'), 'transfer');
     assert.ok(error instanceof GraphConflictError);
     testMatch.like(error.params, { op: 'transfer' });
   });
 
-  test('[3.4.5] an unknown error is GraphDatabaseError; an error of the platform stays', () => {
+  test('[graphdb-t67] an unknown error is GraphDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure(URL).attach();
     assert.ok(db.mapError(fakeLibraryError('other')) instanceof GraphDatabaseError);
     const own = new GraphUnavailableError({ database: 'x', op: 'y' });
     assert.equal(db.mapError(own), own);
   });
 
-  test('[3.4.6] ping runs the ping query of the driver', async () => {
+  test('[graphdb-t68] ping runs the ping query of the driver', async () => {
     const db = FakeDatabase.create().configure(URL).attach();
     await db.connect();
     await db.ping();
     testMatch.same(db.native.calls, [{ query: 'PING' }]);
   });
 
-  test('[3.4.7] a query is limited to 5 minutes by default; its own time wins, 0 turns it off', () => {
+  test('[graphdb-t69] a query is limited to 5 minutes by default; its own time wins, 0 turns it off', () => {
     const db = FakeDatabase.create().configure(URL).attach() as unknown as {
       queryTimeoutOf(options: { queryTimeoutMs?: number }): number | undefined;
     };
@@ -186,7 +186,7 @@ describe('[3.4] execute and errors', () => {
     assert.equal(limitOf(0), undefined);
   });
 
-  test('[3.4.8] a time limit out of its range is refused when the options are read; 0 is off', async () => {
+  test('[graphdb-t70] a time limit out of its range is refused when the options are read; 0 is off', async () => {
     for (const [field, value] of [
       ['queryTimeoutMs', -1],
       ['queryTimeoutMs', 1.5],
@@ -213,7 +213,7 @@ describe('[3.4] execute and errors', () => {
     assert.equal(off.isConnected, true);
   });
 
-  test('[3.4.9] the client waits for a query its time limit and a grace of 5 %, at least 1 second', () => {
+  test('[graphdb-t71] the client waits for a query its time limit and a grace of 5 %, at least 1 second', () => {
     const db = FakeDatabase.create().configure(URL).attach() as unknown as {
       clientTimeoutOf(timeoutMs: number): number;
     };
@@ -223,8 +223,8 @@ describe('[3.4] execute and errors', () => {
   });
 });
 
-describe('[3.5] injection', () => {
-  test('[3.5.1] injects a connection by its name and by its class', () => {
+describe('injection', () => {
+  test('[graphdb-t72] injects a connection by its name and by its class', () => {
     @Injectable()
     class FriendService {
       @InjectGraph() accessor main!: GraphdbBase;

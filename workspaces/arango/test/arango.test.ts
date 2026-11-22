@@ -24,7 +24,7 @@ const env = testTool.envOf('GRAPHDB_ARANGO');
 const url = env['url'];
 const server = { ...env, url: url ?? '' };
 
-describe.skipIf(url === undefined)('[2] ArangoDB server', () => {
+describe.skipIf(url === undefined)('ArangoDB server', () => {
   graphSuite(2, {
     attach: (name) => GraphdbArango.create(name).configure(server).attach(),
     dialect: {
@@ -61,7 +61,7 @@ describe.skipIf(url === undefined)('[2] ArangoDB server', () => {
   });
 });
 
-describe('[3.1] error mapping', () => {
+describe('error mapping', () => {
   afterEach(() => {
     graphs.$testReset();
   });
@@ -70,7 +70,7 @@ describe('[3.1] error mapping', () => {
   const arangoError = (errorNum: number, code = 400): Error =>
     Object.assign(new Error('failed'), { isArangoError: true, errorNum, code });
 
-  test('[3.1.1] maps the error numbers of ArangoDB', () => {
+  test('[graphdb-t23] maps the error numbers of ArangoDB', () => {
     const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
     const cases: [number, abstract new (...args: never[]) => object][] = [
       [1210, GraphConstraintError],
@@ -90,13 +90,13 @@ describe('[3.1] error mapping', () => {
     assert.ok(db.mapError(arangoError(0, 401)) instanceof GraphAuthenticationError);
   });
 
-  test('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[graphdb-t24] a server that cannot be reached stops connect', async () => {
     const db = GraphdbArango.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     await assert.rejects(db.connect(), GraphUnavailableError);
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.1.3] a timed-out request, a 403 and a 408 / 504 are not GraphUnavailableError', () => {
+  test('[graphdb-t25] a timed-out request, a 403 and a 408 / 504 are not GraphUnavailableError', () => {
     const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
     const timedOut = new ResponseTimeoutError(undefined, new Request('http://localhost:8529'));
     assert.ok(db.mapError(timedOut) instanceof GraphTimeoutError);
@@ -106,13 +106,13 @@ describe('[3.1] error mapping', () => {
     assert.ok(!(db.mapError(arangoError(0, 403)) instanceof GraphUnavailableError));
   });
 
-  test('[3.1.4] a 429 is GraphQuotaError (2026-11-15), not GraphUnavailableError', () => {
+  test('[graphdb-t26] a 429 is GraphQuotaError (2026-11-15), not GraphUnavailableError', () => {
     const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
     assert.ok(db.mapError(arangoError(0, 429)) instanceof GraphQuotaError);
   });
 });
 
-describe('[3.2] limits against a fake server', () => {
+describe('limits against a fake server', () => {
   let fake: TestHttpServer;
   /** Whether the fake server leaves the next queries without an answer. */
   let isSilent = false;
@@ -137,7 +137,7 @@ describe('[3.2] limits against a fake server', () => {
     graphs.$testReset();
   });
 
-  test('[3.2.1] the server kills a query after queryTimeoutMs itself (maxRuntime); 0 sends none', async () => {
+  test('[graphdb-t27] the server kills a query after queryTimeoutMs itself (maxRuntime); 0 sends none', async () => {
     const db = GraphdbArango.create().configure({ url: fake.url, queryTimeoutMs: 1500 }).attach();
     await db.connect();
     testMatch.same(await db.execute('RETURN 1'), { rows: [1] });
@@ -154,7 +154,7 @@ describe('[3.2] limits against a fake server', () => {
     await off.close();
   });
 
-  test('[3.2.2] a query without an answer fails after its limit and a grace with GraphTimeoutError', async () => {
+  test('[graphdb-t28] a query without an answer fails after its limit and a grace with GraphTimeoutError', async () => {
     const db = GraphdbArango.create().configure({ url: fake.url, queryTimeoutMs: 1000 }).attach();
     await db.connect();
     isSilent = true;

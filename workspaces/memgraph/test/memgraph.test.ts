@@ -21,7 +21,7 @@ const env = testTool.envOf('GRAPHDB_MEMGRAPH');
 const url = env['url'];
 const server = { ...env, url: url ?? '' };
 
-describe.skipIf(url === undefined)('[2] Memgraph server', () => {
+describe.skipIf(url === undefined)('Memgraph server', () => {
   graphSuite(2, {
     attach: (name) => GraphdbMemgraph.create(name).configure(server).attach(),
     dialect: {
@@ -50,12 +50,12 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
     },
   });
 
-  describe('[2.4] parameters', () => {
+  describe('parameters', () => {
     afterEach(() => {
       graphs.$testReset();
     });
 
-    test('[2.4.1] an integer parameter is an Integer: LIMIT $limit works', async () => {
+    test('[graphdb-t115] an integer parameter is an Integer: LIMIT $limit works', async () => {
       const db = GraphdbMemgraph.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ i: number }>(
@@ -66,7 +66,7 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
       await db.close();
     });
 
-    test('[2.4.2] the server stops a query after queryTimeoutMs; the client hears GraphTimeoutError before its own limit', async () => {
+    test('[graphdb-t116] the server stops a query after queryTimeoutMs; the client hears GraphTimeoutError before its own limit', async () => {
       const db = GraphdbMemgraph.create('slow')
         .configure({ ...server, queryTimeoutMs: 1500 })
         .attach();
@@ -89,7 +89,7 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
       await db.close();
     }, 15_000);
 
-    test('[2.4.3] integers are read whole: safe ones as numbers, beyond 2^53 as text; date fields stay numbers', async () => {
+    test('[graphdb-t117] integers are read whole: safe ones as numbers, beyond 2^53 as text; date fields stay numbers', async () => {
       const db = GraphdbMemgraph.create('integers').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute(
@@ -110,7 +110,7 @@ describe.skipIf(url === undefined)('[2] Memgraph server', () => {
   });
 });
 
-describe('[3.1] error mapping', () => {
+describe('error mapping', () => {
   afterEach(() => {
     graphs.$testReset();
   });
@@ -121,7 +121,7 @@ describe('[3.1] error mapping', () => {
     code = 'Memgraph.ClientError.MemgraphError.MemgraphError',
   ): Error => Object.assign(new Error(message), { code });
 
-  test('[3.1.1] maps the messages of Memgraph and the codes of the driver', () => {
+  test('[graphdb-t118] maps the messages of Memgraph and the codes of the driver', () => {
     const db = GraphdbMemgraph.create().configure({ url: 'bolt://localhost' }).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [
@@ -147,14 +147,14 @@ describe('[3.1] error mapping', () => {
     }
   });
 
-  test('[3.1.2] is a GraphdbNeo4j of its own tech', () => {
+  test('[graphdb-t119] is a GraphdbNeo4j of its own tech', () => {
     const db = GraphdbMemgraph.create('mg').configure({ url: 'bolt://localhost' }).attach();
     assert.equal(db.tech, 'memgraph');
     assert.equal(graphs.get(GraphdbNeo4j, 'mg'), db);
     assert.equal(graphs.get(GraphdbMemgraph, 'mg'), db);
   });
 
-  test('[3.1.3] a query that timed out is GraphTimeoutError, not unavailable', () => {
+  test('[graphdb-t120] a query that timed out is GraphTimeoutError, not unavailable', () => {
     const db = GraphdbMemgraph.create().configure({ url: 'bolt://localhost' }).attach();
     const error = db.mapError(
       memgraphError('Transaction was asked to abort because of transaction timeout.'),
@@ -164,14 +164,14 @@ describe('[3.1] error mapping', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     graphs.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] reads GRAPHDB_MEMGRAPH_* and never falls back to GRAPHDB_NEO4J_* (dsr.5.7)', async () => {
+  test('[graphdb-t121] reads GRAPHDB_MEMGRAPH_* and never falls back to GRAPHDB_NEO4J_* (dsr.5.7)', async () => {
     vi.stubEnv('GRAPHDB_NEO4J_URL', 'neo4j://not-read:7687');
     vi.stubEnv('GRAPHDB_MEMGRAPH_URL', undefined);
     const missing = GraphdbMemgraph.create('missing').configure(GRAPHDB_MEMGRAPH_CONFIG).attach();

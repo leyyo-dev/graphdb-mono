@@ -26,8 +26,8 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[5.1] health checks', () => {
-  test('[5.1.5] a refused grant or a timed-out query fails that call only; the connection stays up', async () => {
+describe('health checks', () => {
+  test('[graphdb-t73] a refused grant or a timed-out query fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
     const host = new GraphHost();
@@ -46,7 +46,7 @@ describe('[5.1] health checks', () => {
     await host.close();
   });
 
-  test('[5.1.6] an error of the work of a transaction comes out as it is and leaves the connection up', async () => {
+  test('[graphdb-t74] an error of the work of a transaction comes out as it is and leaves the connection up', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
     const host = new GraphHost();
@@ -69,7 +69,7 @@ describe('[5.1] health checks', () => {
     await host.close();
   });
 
-  test('[5.1.7] a throttled call is GraphQuotaError (429, 2026-11-15); it fails that call only', async () => {
+  test('[graphdb-t75] a throttled call is GraphQuotaError (429, 2026-11-15); it fails that call only', async () => {
     config.load({ sources: [testTool.source()] });
     const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
     const host = new GraphHost();

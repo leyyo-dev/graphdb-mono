@@ -51,8 +51,8 @@ afterEach(async () => {
   config.$testReset();
 });
 
-describe('[1.1] migrations of a graph connection', () => {
-  test('[1.1.1] steps in code run once, by version, recorded in the history record', async () => {
+describe('migrations of a graph connection', () => {
+  test('[graphdb-t122] steps in code run once, by version, recorded in the history record', async () => {
     const db = await memory();
     const ran: string[] = [];
     brandsMigration(ran, 2);
@@ -71,7 +71,7 @@ describe('[1.1] migrations of a graph connection', () => {
     assert.equal(await db.getRecord(GRAPHDB_MIGRATE_LEASE_KEY), undefined);
   });
 
-  test('[1.1.2] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
+  test('[graphdb-t123] the lease of a process that died is taken once its time is up; a long wait fails', async () => {
     vi.useFakeTimers();
     const db = await memory();
     await db.setRecordIf(
@@ -96,7 +96,7 @@ describe('[1.1] migrations of a graph connection', () => {
     assert.ok((await waiting) instanceof MigrateLockTimeoutError);
   });
 
-  test('[1.1.3] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
+  test('[graphdb-t124] seeds of DEPLOY_ENV on the connections named, and the tasks of the area', async () => {
     await memory();
     await memory('reviews');
     const seeded: string[] = [];
@@ -118,8 +118,8 @@ describe('[1.1] migrations of a graph connection', () => {
   });
 });
 
-describe('[1.2] files', () => {
-  test('[1.2.1] statements are cut at ; outside quotes and comments', () => {
+describe('files', () => {
+  test('[graphdb-t125] statements are cut at ; outside quotes and comments', () => {
     testMatch.same(
       statementSplitter.split(`// the brands of the catalog
 CREATE CONSTRAINT brand_id IF NOT EXISTS FOR (b:Brand) REQUIRE b.id IS UNIQUE;
@@ -137,8 +137,8 @@ MERGE (b:Brand {id: 'velo'}) SET b.name = 'Velo; bikes' /* ; */;
 // The server test runs when GRAPHDB_NEO4J_URL is set (my-neo4j, neo4j://127.0.0.1:7687).
 const neo4j = testTool.envOf('GRAPHDB_NEO4J');
 
-describe.skipIf(neo4j['url'] === undefined)('[1.3] Neo4j', () => {
-  test('[1.3.1] Cypher files and steps in code run by version, with a checksum; a changed file stops the run', async () => {
+describe.skipIf(neo4j['url'] === undefined)('Neo4j', () => {
+  test('[graphdb-t126] Cypher files and steps in code run by version, with a checksum; a changed file stops the run', async () => {
     const appDir = mkdtempSync(join(tmpdir(), 'leyyo-graphdb-migrate-'));
     packageAssets.useAppDir(appDir);
     const suffix = `${String(process.pid)}${String(Date.now())}`;

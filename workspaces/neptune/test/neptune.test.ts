@@ -36,7 +36,7 @@ afterAll(() => {
 // Skipped otherwise.
 const { url, region } = testTool.envOf('GRAPHDB_NEPTUNE');
 
-describe.skipIf(url === undefined)('[2] Neptune cluster', () => {
+describe.skipIf(url === undefined)('Neptune cluster', () => {
   graphSuite(2, {
     attach: (name) => {
       return GraphdbNeptune.create(name)
@@ -67,7 +67,7 @@ describe.skipIf(url === undefined)('[2] Neptune cluster', () => {
   });
 });
 
-describe('[3.1] against a fake server', () => {
+describe('against a fake server', () => {
   let fake: TestHttpServer;
   /** The answer to the next requests; status `0` breaks the connection while the body is sent. */
   let reply: { status: number; body: unknown };
@@ -90,7 +90,7 @@ describe('[3.1] against a fake server', () => {
   const credentials = () =>
     Promise.resolve({ accessKeyId: 'AKIDTEST', secretAccessKey: 'secret', sessionToken: 'token' });
 
-  test('[3.1.1] sends the query and its parameters as a form, unsigned without IAM', async () => {
+  test('[graphdb-t140] sends the query and its parameters as a form, unsigned without IAM', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     reply = { status: 200, body: { results: [{ n: 7 }] } };
@@ -103,7 +103,7 @@ describe('[3.1] against a fake server', () => {
     assert.equal(last.headers.authorization, undefined);
   });
 
-  test('[3.1.2] signs every request with SigV4 for neptune-db when IAM is on', async () => {
+  test('[graphdb-t141] signs every request with SigV4 for neptune-db when IAM is on', async () => {
     const db = GraphdbNeptune.create()
       .configure({ url: fake.url, isIam: true, region: 'eu-west-1', credentials })
       .attach();
@@ -120,7 +120,7 @@ describe('[3.1] against a fake server', () => {
     assert.equal(fake.requests.length, 2);
   });
 
-  test('[3.1.3] maps the codes of Neptune and the statuses', async () => {
+  test('[graphdb-t142] maps the codes of Neptune and the statuses', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     const cases: [string | undefined, number, abstract new (...args: never[]) => object][] = [
@@ -140,21 +140,21 @@ describe('[3.1] against a fake server', () => {
     }
   });
 
-  test('[3.1.4] a cluster that cannot be reached stops connect', async () => {
+  test('[graphdb-t143] a cluster that cannot be reached stops connect', async () => {
     const db = GraphdbNeptune.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     const error = await testTool.rejectionOf(db.connect());
     assert.ok(error instanceof GraphUnavailableError);
     testMatch.like(error.params, { op: 'connect' });
   });
 
-  test('[3.1.5] IAM without a region stops the attach', () => {
+  test('[graphdb-t144] IAM without a region stops the attach', () => {
     assert.throws(
       () => GraphdbNeptune.create().configure({ url: fake.url, isIam: true }).attach(),
       DeveloperError,
     );
   });
 
-  test('[3.1.6] a time limit and a 408 / 504 fail the call as GraphTimeoutError', async () => {
+  test('[graphdb-t145] a time limit and a 408 / 504 fail the call as GraphTimeoutError', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     const cases: [string | undefined, number][] = [
@@ -170,7 +170,7 @@ describe('[3.1] against a fake server', () => {
     }
   });
 
-  test('[3.1.7] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
+  test('[graphdb-t146] a body that breaks while it is read is mapped to GraphUnavailableError', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     reply = { status: 0, body: undefined };
@@ -179,7 +179,7 @@ describe('[3.1] against a fake server', () => {
     testMatch.like(error.params, { op: 'execute' });
   });
 
-  test('[3.1.8] throttling and a 429 fail the call as GraphQuotaError (429, 2026-11-15)', async () => {
+  test('[graphdb-t147] throttling and a 429 fail the call as GraphQuotaError (429, 2026-11-15)', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     const cases: [string | undefined, number][] = [
@@ -194,7 +194,7 @@ describe('[3.1] against a fake server', () => {
       assert.ok(!(error instanceof GraphUnavailableError));
     }
   });
-  test('[3.1.9] without an http-client provider, connect fails with a DeveloperError and its fix', async () => {
+  test('[graphdb-t148] without an http-client provider, connect fails with a DeveloperError and its fix', async () => {
     provider.$testClear('http-client');
     try {
       const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
@@ -208,7 +208,7 @@ describe('[3.1] against a fake server', () => {
     }
   });
 
-  test('[3.1.10] a timeout of the http-client provider is GraphTimeoutError, a network failure unavailable', () => {
+  test('[graphdb-t149] a timeout of the http-client provider is GraphTimeoutError, a network failure unavailable', () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     const late = db.mapError(
       new HttpClientTimeoutError({ method: 'POST', url: fake.url }),
@@ -221,7 +221,7 @@ describe('[3.1] against a fake server', () => {
     testMatch.like(lost.params, { op: 'ping' });
   });
 
-  test('[3.1.11] an ok answer that is no JSON object fails as GraphDatabaseError, never as no rows', async () => {
+  test('[graphdb-t150] an ok answer that is no JSON object fails as GraphDatabaseError, never as no rows', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     for (const body of ['<html>proxy</html>', '[1, 2]']) {
@@ -234,7 +234,7 @@ describe('[3.1] against a fake server', () => {
     await db.close();
   });
 
-  test('[3.1.12] integers beyond 2^53 come as exact decimal strings, safe numbers stay numbers', async () => {
+  test('[graphdb-t151] integers beyond 2^53 come as exact decimal strings, safe numbers stay numbers', async () => {
     const db = GraphdbNeptune.create().configure({ url: fake.url }).attach();
     await db.connect();
     reply = { status: 200, body: '{"results":[{"big":9007199254740993,"n":7}]}' };
@@ -242,7 +242,7 @@ describe('[3.1] against a fake server', () => {
     await db.close();
   });
 
-  test('[3.1.13] the signature is the one awsSigV4Signer of @leyyo/http-signers makes for the request', async () => {
+  test('[graphdb-t152] the signature is the one awsSigV4Signer of @leyyo/http-signers makes for the request', async () => {
     const db = GraphdbNeptune.create()
       .configure({ url: fake.url, isIam: true, region: 'eu-west-1', credentials })
       .attach();
@@ -275,7 +275,7 @@ describe('[3.1] against a fake server', () => {
     await db.close();
   });
 
-  test('[3.1.14] with IAM and no provider, the credential options of @leyyo/cloud-aws sign', async () => {
+  test('[graphdb-t153] with IAM and no provider, the credential options of @leyyo/cloud-aws sign', async () => {
     const db = GraphdbNeptune.create()
       .configure({
         url: fake.url,
@@ -292,7 +292,7 @@ describe('[3.1] against a fake server', () => {
     await db.close();
   });
 
-  test('[3.1.15] credential options that do not fit together fail at connect, before Neptune', async () => {
+  test('[graphdb-t154] credential options that do not fit together fail at connect, before Neptune', async () => {
     const db = GraphdbNeptune.create('partial')
       .configure({ url: fake.url, isIam: true, region: 'eu-west-1', accessKeyId: 'AKIDOWN' })
       .attach();
@@ -302,14 +302,14 @@ describe('[3.1] against a fake server', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     graphs.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] AWS_REGION is the alias of GRAPHDB_NEPTUNE_REGION', () => {
+  test('[graphdb-t155] AWS_REGION is the alias of GRAPHDB_NEPTUNE_REGION', () => {
     vi.stubEnv('GRAPHDB_NEPTUNE_REGION', undefined);
     vi.stubEnv('GRAPHDB_NEPTUNE_URL', 'https://neptune:8182');
     vi.stubEnv('GRAPHDB_NEPTUNE_IS_IAM', 'true');
@@ -323,7 +323,7 @@ describe('[3.2] config', () => {
     });
   });
 
-  test('[3.2.2] the credential fields of @leyyo/cloud-aws are read under GRAPHDB_NEPTUNE_*', () => {
+  test('[graphdb-t156] the credential fields of @leyyo/cloud-aws are read under GRAPHDB_NEPTUNE_*', () => {
     vi.stubEnv('GRAPHDB_NEPTUNE_URL', 'https://neptune:8182');
     vi.stubEnv('GRAPHDB_NEPTUNE_IS_IAM', 'true');
     vi.stubEnv('GRAPHDB_NEPTUNE_REGION', 'eu-central-1');
@@ -341,7 +341,7 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] records against a fake server', () => {
+describe('records against a fake server', () => {
   // Not run against a real Neptune: the fake answers the record queries as Neptune would, one
   // request at a time, and with ConcurrentModificationException when `conflicts` asks for it.
   let fake: TestHttpServer;
@@ -373,7 +373,7 @@ describe('[3.3] records against a fake server', () => {
     return db;
   };
 
-  test('[3.3.1] a missing record is written once; a second taker is refused', async () => {
+  test('[graphdb-t157] a missing record is written once; a second taker is refused', async () => {
     const db = await attach();
     assert.equal(await db.getRecord('lease-1'), undefined);
     assert.equal(await db.setRecordIf('lease-1', undefined, 'pod-a'), true);
@@ -383,7 +383,7 @@ describe('[3.3] records against a fake server', () => {
     assert.equal(records.size, 0);
   });
 
-  test('[3.3.2] a record is written from the value read; a stale value is refused', async () => {
+  test('[graphdb-t158] a record is written from the value read; a stale value is refused', async () => {
     const db = await attach();
     await db.setRecordIf('lease-2', undefined, 'pod-a|100');
     assert.equal(await db.setRecordIf('lease-2', 'pod-a|100', 'pod-b|200'), true);
@@ -391,7 +391,7 @@ describe('[3.3] records against a fake server', () => {
     assert.equal(await db.getRecord('lease-2'), 'pod-b|200');
   });
 
-  test('[3.3.3] a record is removed only while it holds the value', async () => {
+  test('[graphdb-t159] a record is removed only while it holds the value', async () => {
     const db = await attach();
     await db.setRecordIf('lease-3', undefined, 'pod-a');
     assert.equal(await db.setRecordIf('lease-3', 'pod-b', undefined), false);
@@ -400,7 +400,7 @@ describe('[3.3] records against a fake server', () => {
     assert.equal(await db.setRecordIf('lease-3', 'pod-a', undefined), false);
   });
 
-  test('[3.3.4] of many takers at once, one wins', async () => {
+  test('[graphdb-t160] of many takers at once, one wins', async () => {
     const db = await attach();
     const won = await Promise.all(
       ['pod-a', 'pod-b', 'pod-c', 'pod-d'].map((pod) => db.setRecordIf('lease-4', undefined, pod)),
@@ -408,7 +408,7 @@ describe('[3.3] records against a fake server', () => {
     assert.equal(won.filter((w) => w).length, 1);
   });
 
-  test('[3.3.5] a ConcurrentModificationException is false, not an error', async () => {
+  test('[graphdb-t161] a ConcurrentModificationException is false, not an error', async () => {
     const db = await attach();
     await db.setRecordIf('lease-5', undefined, 'pod-a');
     conflicts = 1;
@@ -416,7 +416,7 @@ describe('[3.3] records against a fake server', () => {
     assert.equal(await db.getRecord('lease-5'), 'pod-a');
   });
 
-  test('[3.3.6] each write is one request that checks and writes', async () => {
+  test('[graphdb-t162] each write is one request that checks and writes', async () => {
     const db = await attach();
     const before = fake.requests.length;
     await db.setRecordIf('lease-6', undefined, 'pod-a');

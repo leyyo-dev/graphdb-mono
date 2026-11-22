@@ -41,7 +41,7 @@ async function mutate(db: GraphExecutor, query: string, nquads: string): Promise
   }
 }
 
-describe.skipIf(url === undefined)('[2] Dgraph server', () => {
+describe.skipIf(url === undefined)('Dgraph server', () => {
   graphSuite(2, {
     attach: (name) => GraphdbDgraph.create(name).configure(server).attach(),
     dialect: {
@@ -87,12 +87,12 @@ describe.skipIf(url === undefined)('[2] Dgraph server', () => {
     },
   });
 
-  describe('[2.4] parameters', () => {
+  describe('parameters', () => {
     afterEach(() => {
       graphs.$testReset();
     });
 
-    test('[2.4.1] declared parameters are passed as strings', async () => {
+    test('[graphdb-t90] declared parameters are passed as strings', async () => {
       const db = GraphdbDgraph.create('params').configure(server).attach();
       await db.connect();
       const { rows } = await db.execute<{ q: { uid: string }[] }>(
@@ -105,7 +105,7 @@ describe.skipIf(url === undefined)('[2] Dgraph server', () => {
   });
 });
 
-describe('[3.1] error mapping', () => {
+describe('error mapping', () => {
   afterEach(() => {
     graphs.$testReset();
   });
@@ -115,7 +115,7 @@ describe('[3.1] error mapping', () => {
     Object.assign(new Error(message), { code });
   const { status } = dgraph.grpc;
 
-  test('[3.1.1] maps gRPC statuses and the messages of Dgraph', () => {
+  test('[graphdb-t91] maps gRPC statuses and the messages of Dgraph', () => {
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://localhost:9080' }).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [grpcError(status.UNAVAILABLE), GraphUnavailableError],
@@ -136,13 +136,13 @@ describe('[3.1] error mapping', () => {
     }
   });
 
-  test('[3.1.2] a server that cannot be reached stops connect', async () => {
+  test('[graphdb-t92] a server that cannot be reached stops connect', async () => {
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://127.0.0.1:1' }).attach();
     await assert.rejects(db.connect(), GraphUnavailableError);
     assert.equal(db.isConnected, false);
   });
 
-  test('[3.1.3] a transport error is never read by its message; the messages of Dgraph match precisely', () => {
+  test('[graphdb-t93] a transport error is never read by its message; the messages of Dgraph match precisely', () => {
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://localhost:9080' }).attach();
     const cases: [Error, abstract new (...args: never[]) => object][] = [
       [grpcError(status.INTERNAL, 'Received invalid frame: expected header'), GraphDatabaseError],
@@ -163,14 +163,14 @@ describe('[3.1] error mapping', () => {
   });
 });
 
-describe('[3.2] config', () => {
+describe('config', () => {
   afterEach(() => {
     graphs.$testReset();
     config.$testReset();
     vi.unstubAllEnvs();
   });
 
-  test('[3.2.1] the sslmode of the config is checked against its literal', async () => {
+  test('[graphdb-t94] the sslmode of the config is checked against its literal', async () => {
     vi.stubEnv('GRAPHDB_DGRAPH_URL', 'dgraph://db:9080');
     vi.stubEnv('GRAPHDB_DGRAPH_SSLMODE', 'sometimes');
     const db = GraphdbDgraph.create().configure(GRAPHDB_DGRAPH_CONFIG).attach();
@@ -179,13 +179,13 @@ describe('[3.2] config', () => {
   });
 });
 
-describe('[3.3] credentials', () => {
+describe('credentials', () => {
   afterEach(() => {
     graphs.$testReset();
     vi.restoreAllMocks();
   });
 
-  test('[3.3.1] the user and the password reach the login decoded, with @ : / %', async () => {
+  test('[graphdb-t95] the user and the password reach the login decoded, with @ : / %', async () => {
     const stub = dgraph.DgraphClientStub.prototype;
     const login = vi
       .spyOn(stub, 'login')
@@ -201,7 +201,7 @@ describe('[3.3] credentials', () => {
   });
 });
 
-describe('[3.4] answers and deadlines', () => {
+describe('answers and deadlines', () => {
   afterEach(() => {
     graphs.$testReset();
     vi.restoreAllMocks();
@@ -224,7 +224,7 @@ describe('[3.4] answers and deadlines', () => {
     return { options };
   }
 
-  test('[3.4.1] an integer beyond 2^53 comes back as its digits, never rounded; others stay numbers', async () => {
+  test('[graphdb-t96] an integer beyond 2^53 comes back as its digits, never rounded; others stay numbers', async () => {
     answering('{"q":[{"big":9007199254740993,"small":42,"ratio":0.5,"neg":-9007199254740995}]}');
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://127.0.0.1:1' }).attach();
     await db.connect();
@@ -237,7 +237,7 @@ describe('[3.4] answers and deadlines', () => {
     await db.close();
   });
 
-  test('[3.4.2] the open and every query carry the query ceiling as their gRPC deadline', async () => {
+  test('[graphdb-t97] the open and every query carry the query ceiling as their gRPC deadline', async () => {
     const { options } = answering('{"q":[]}');
     const db = GraphdbDgraph.create()
       .configure({ url: 'dgraph://127.0.0.1:1', queryTimeoutMs: 2000 })
@@ -253,7 +253,7 @@ describe('[3.4] answers and deadlines', () => {
     await db.close();
   });
 
-  test('[3.4.3] an answer that is no JSON fails as GraphDatabaseError, never as an empty row', async () => {
+  test('[graphdb-t98] an answer that is no JSON fails as GraphDatabaseError, never as an empty row', async () => {
     answering('<html>');
     const db = GraphdbDgraph.create().configure({ url: 'dgraph://127.0.0.1:1' }).attach();
     await db.connect();
