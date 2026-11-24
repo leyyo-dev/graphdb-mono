@@ -8,13 +8,13 @@
     "typescript",
     "x-monorepo"
   ],
-  "homepage": "https://github.com/leyyonet/graphdb-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/graphdb-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/graphdb-mono/issues"
+    "url": "https://github.com/leyyo-dev/graphdb-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/graphdb-mono.git"
+    "url": "git+https://github.com/leyyo-dev/graphdb-mono.git"
   },
   "license": "ISC",
   "author": {
@@ -54,7 +54,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@leyyo/build": "^2.0.0",
+    "@leyyo/build": "^2.0.32",
     "@leyyo/core": "^2.0.4",
     "@leyyo/http": "^2.0.5",
     "@leyyo/server": "^2.0.0",

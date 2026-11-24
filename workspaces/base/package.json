@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "description": "The graph database base of the Leyyo platform for Node.js: named connections, one execute in the database's own language, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -11,13 +11,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/graphdb-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/graphdb-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/graphdb-mono/issues"
+    "url": "https://github.com/leyyo-dev/graphdb-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/graphdb-mono.git",
+    "url": "git+https://github.com/leyyo-dev/graphdb-mono.git",
     "directory": "workspaces/base"
   },
   "license": "ISC",

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-migrate",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "Migrations and seeds of the graph databases of @leyyo/graphdb: steps in code, files in each database's language, history and lease in records",
   "keywords": [
     "leyyo",
@@ -13,13 +13,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/graphdb-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/graphdb-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/graphdb-mono/issues"
+    "url": "https://github.com/leyyo-dev/graphdb-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/graphdb-mono.git",
+    "url": "git+https://github.com/leyyo-dev/graphdb-mono.git",
     "directory": "workspaces/migrate"
   },
   "license": "ISC",
