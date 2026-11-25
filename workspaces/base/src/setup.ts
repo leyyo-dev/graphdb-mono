@@ -185,17 +185,19 @@ export class GraphdbSetup<
           name: this._name,
           method: 'configure',
           hint: 'A connection is built from its settings: the options in code or the config class read at bootstrap; a setup without them has nothing to connect with.',
-          fix: "Call .configure(...) on the setup: GraphdbNeo4j.configure(GRAPHDB_NEO4J_CONFIG), or GraphdbNeo4j.named('social').configure({ url, user, password }).",
+          fix: `Call .configure(...) on the setup: ${this._className}.configure(${setupChecks.configTokenOf(this._className)}), or ${this._className}.named('social').configure({ url, user, password }).`,
         },
       );
     }
-    this._isUsed = true;
     const settings = sourceSettings.of(
       this._given.value,
       this._own,
       { area: 'graphdb', name: this._name },
       GRAPHDB_DEFAULT_NAME,
     );
+    // Used only once built: a build that fails leaves the setup open, so the start reports
+    // the real error, not `leyyo.core.setup.attached`.
+    this._isUsed = true;
     return this._create(settings, this._name, this._native?.value, this._hooks);
   }
 
@@ -203,15 +205,20 @@ export class GraphdbSetup<
     setupChecks.once(value, method, {
       area: 'graphdb',
       name: this._name,
-      className: 'GraphdbNeo4j',
+      className: this._className,
     });
+  }
+
+  /** The driver class this setup builds, for the examples of its errors (`GraphdbNeo4j` without a config). */
+  private get _className(): string {
+    return setupChecks.classOf(this._own, 'GraphdbNeo4j');
   }
 
   private _assertOpen(): void {
     setupChecks.open(this._isUsed, {
       area: 'graphdb',
       name: this._name,
-      className: 'GraphdbNeo4j',
+      className: this._className,
     });
   }
 }
