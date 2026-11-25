@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-migrate",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Migrations and seeds of the graph databases of @leyyo/graphdb: steps in code, files in each database's language, history and lease in records",
   "keywords": [
     "leyyo",
@@ -38,7 +38,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
