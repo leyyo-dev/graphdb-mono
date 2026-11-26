@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** The query is wrong: its syntax, an unknown function or collection, wrong types. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Graph database {{database}} could not run the query ({{op}})',
-  fqn: 'leyyo.graphdb.GraphQueryError',
 })
 export class GraphQueryError extends BaseError {}

@@ -1,8 +1,8 @@
 import { ConflictError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** A uniqueness or existence constraint failed, or a unique index refused a record. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Graph database {{database}} rejected the query: a constraint failed ({{op}})',
-  fqn: 'leyyo.graphdb.GraphConstraintError',
 })
 export class GraphConstraintError extends ConflictError {}

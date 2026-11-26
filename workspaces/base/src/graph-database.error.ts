@@ -1,8 +1,8 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** Any other failure of the database or its library. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Graph database {{database}} failed ({{op}})',
-  fqn: 'leyyo.graphdb.GraphDatabaseError',
 })
 export class GraphDatabaseError extends BaseError {}
