@@ -209,9 +209,9 @@ export class GraphdbSetup<
     });
   }
 
-  /** The driver class this setup builds, for the examples of its errors (`GraphdbNeo4j` without a config). */
+  /** The driver class this setup builds, for the examples of its errors (`Graphdb<Driver>` without a config, so a memory or third-party driver is never named after another one). */
   private get _className(): string {
-    return setupChecks.classOf(this._own, 'GraphdbNeo4j');
+    return setupChecks.classOf(this._own, 'Graphdb<Driver>');
   }
 
   private _assertOpen(): void {
