@@ -52,6 +52,8 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
   failOpen: Error | undefined;
   /** When set, `open` waits for it. */
   openGate: Promise<void> | undefined;
+  /** When set, the open client's server does not answer, as after a network cut or a restart. */
+  isDropped = false;
   /** Every client `open` made, in order. */
   readonly opened: FakeClient[] = [];
 
@@ -120,6 +122,9 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
   }
 
   protected run<R>(native: FakeClient, query: string, params?: GraphParams): Promise<R[]> {
+    if (this.isDropped) {
+      return Promise.reject(fakeLibraryError('unavailable', 'dropped'));
+    }
     native.calls.push(params === undefined ? { query } : { query, params });
     const next = native.next;
     native.next = undefined;
