@@ -10,7 +10,7 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
 import { GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
 import { GRAPHDB_MEMGRAPH_CONFIG, GraphdbMemgraph } from '@leyyo/graphdb-memgraph';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';

@@ -12,7 +12,7 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
 import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j, neo4j } from '@leyyo/graphdb-neo4j';
 import { config, envSource } from '@leyyo/core';
 

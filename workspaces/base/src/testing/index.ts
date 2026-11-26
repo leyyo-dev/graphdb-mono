@@ -1,5 +1,5 @@
-// A memory graph for tests of code that uses a graph database, and the shared tests of graph
-// drivers (the suite needs Vitest).
+// A memory graph for tests of code that uses a graph database; the shared tests of graph drivers
+// (they need Vitest) are in `@leyyo/graphdb/testing/suite`.
 export {
   MemoryGraph,
   GraphdbMemory,
@@ -14,9 +14,3 @@ export {
   type MemoryTraversal,
 } from './memory.ts';
 export { MemoryDirectionItems, type MemoryDirection } from './memory-direction.ts';
-export {
-  graphSuite,
-  type GraphSuiteDialect,
-  type GraphSuiteRow,
-  type GraphSuiteTarget,
-} from './suite.ts';

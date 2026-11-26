@@ -218,7 +218,7 @@ the original error is the `cause`, no class carries a code (`err.1.1`).
 
 ## 9. Tests
 
-- `@leyyo/graphdb/testing` ships the shared suite every driver must pass (`graphSuite`): setup
+- `@leyyo/graphdb/testing/suite` ships the shared suite every driver must pass (`graphSuite`): setup
   checks, the pool, `execute` with parameters, the error classes. The queries of the suite are
   given by each driver in its own language.
 - The base tests run on a fake driver. Every driver runs the suite when its own keys are set

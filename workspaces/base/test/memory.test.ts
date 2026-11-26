@@ -9,12 +9,12 @@ import {
   type GraphExecutor,
 } from '@leyyo/graphdb';
 import {
-  graphSuite,
   GraphdbMemory,
   type MemoryDirection,
   type MemoryGraph,
   type MemoryNode,
 } from '@leyyo/graphdb/testing';
+import { graphSuite } from '@leyyo/graphdb/testing/suite';
 
 /** The graph of a connection. */
 const graphOf = (db: GraphExecutor): MemoryGraph => (db as GraphdbMemory).native;

@@ -14,7 +14,7 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
 import {
   GraphdbArcade,
   type GraphdbArcadeOptions,

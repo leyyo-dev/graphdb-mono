@@ -79,7 +79,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   (`guardSuite` for every `guard.test.ts`, `dataSourceContractSuite` for the contract of the area
   in `workspaces/base/test/contract.test.ts`, `vitestKit.httpServer`); they are dev dependencies of
   the root. The contract runs through the fake driver of the base (`test/fake.ts`); the pool's `$testReset` also forgets the health checks the host registered.
-- Every driver runs the shared suite of `@leyyo/graphdb/testing` (`graphSuite`) when its own keys
+- Every driver runs the shared suite of `@leyyo/graphdb/testing/suite` (`graphSuite`) when its own keys
   are set (`dsr.7.1`; `testTool.envOf('GRAPHDB_NEO4J')` reads `_URL`, `_USER`, `_PASSWORD`,
   `_DATABASE`) and is skipped otherwise; each also has tests without a server (error mapping,
   `vitestKit.httpServer` as the server of ArcadeDB and Neptune). Their values are in the "Env" blocks of the Docker

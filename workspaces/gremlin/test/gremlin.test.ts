@@ -14,7 +14,7 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
 import {
   GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS,
   GraphdbGremlin,

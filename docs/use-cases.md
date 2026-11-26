@@ -149,14 +149,14 @@ graph without starting a container.
 **In NestJS.** No shared contract exists between graph modules. For tests a team mocks the driver
 or starts a real database.
 
-**What Leyyo offers.** `graphSuite` of `@leyyo/graphdb/testing` runs the same tests (setup checks,
+**What Leyyo offers.** `graphSuite` of `@leyyo/graphdb/testing/suite` runs the same tests (setup checks,
 the pool, `execute` with parameters, transactions, every error class) on every driver; the driver
 only gives its queries in its own language. `GraphdbMemory` is a graph in memory whose `native`
 is a `MemoryGraph` with nodes, edges, unique constraints, `neighbors`, `traverse` and
 `shortestPath`.
 
 ```ts
-import { graphSuite } from '@leyyo/graphdb/testing';
+import { graphSuite } from '@leyyo/graphdb/testing/suite';
 
 graphSuite(2, {
   attach: (name) => GraphdbArango.create(name).configure(server).attach(),
