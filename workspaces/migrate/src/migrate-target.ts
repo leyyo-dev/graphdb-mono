@@ -6,6 +6,7 @@ import {
   type MigrateSession,
   type MigrateStep,
   type MigrateTarget,
+  MigrateLeaseLostError,
 } from '@leyyo/migrate';
 import type { GraphdbBase } from '@leyyo/graphdb';
 import { statementSplitter } from './statement-splitter.ts';
@@ -114,7 +115,13 @@ export class GraphdbMigrateTarget implements MigrateTarget<GraphdbBase> {
             // Only the holder of the lease writes the history; the check guards against another
             // writer all the same.
             held.check();
-            await this._db.setRecordIf(GRAPHDB_MIGRATE_HISTORY_KEY, raw, JSON.stringify(next));
+            if (
+              !(await this._db.setRecordIf(GRAPHDB_MIGRATE_HISTORY_KEY, raw, JSON.stringify(next)))
+            ) {
+              // Another runner wrote the history since it was read: the lease no longer guards this
+              // run, so it stops; the step stays unrecorded and runs again on the next run.
+              throw new MigrateLeaseLostError({ connection: `${this.tech}/${this.name}` });
+            }
             return durationMs;
           },
         }),
