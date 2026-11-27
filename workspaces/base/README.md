@@ -38,7 +38,7 @@ import { GRAPHDB_ARANGO_CONFIG, GraphdbArango } from '@leyyo/graphdb-arango';
 GraphdbArango.create('social')
   .configure(GRAPHDB_ARANGO_CONFIG) // GRAPHDB_ARANGO_SOCIAL_*, or the options: { url, database, ... }
   .native({ loadBalancingStrategy: 'ROUND_ROBIN' }) // the library's own options
-  .attach(); // opens at bootstrap, closes at shutdown
+  .attach(); // config checked at start, opens on its first call, closes at shutdown
 
 @Injectable()
 class FriendService {
@@ -59,7 +59,7 @@ class FriendService {
 | `execute(query, params?)`                            | one query in the database's own language, named parameters; `{ rows }`                                   |
 | `getRecord(key)`, `setRecordIf(key, expected, next)` | a small keyed text kept in the database, written atomically only while it holds `expected` (see Records) |
 | `ping()`                                             | a trivial query, the health check                                                                        |
-| `native`                                             | the library's client, for everything else                                                                |
+| `native`                                             | the library's client, for everything else, once the connection is open                                   |
 | `mapError(e, op?)`                                   | turns an error of `native` into the classes below                                                        |
 | `graphs.get(name?)`, `graphs.get(Class, name?)`      | the connection of a name, typed by its class                                                             |
 
@@ -69,6 +69,51 @@ it or a limit was reached), `GraphConstraintError` and
 `GraphConflictError` (409), `GraphAuthenticationError` (500: refused credentials or a missing
 grant, a setup problem), `GraphQueryError` and `GraphDatabaseError` for anything else. The
 original error is the cause.
+
+## When a connection opens
+
+A graph database only takes the application's calls (its `direction` is `outbound`), so a
+connection opens on its first call (`execute`, `transaction`, `getRecord`, `setRecordIf`, `ping`),
+not at bootstrap. Until then its driver has loaded no library (neo4j-driver, arangojs, dgraph-js,
+gremlin) and made no client; concurrent first calls share one open.
+
+- `GraphHost` reads and checks the config of every attached connection at bootstrap, opened or
+  not: a missing or wrong key (or a wrong option, `leyyo.graphdb.invalid-option`) stops the start.
+- A wrong secret or a server that is down shows on the first call, which fails with the error of
+  the open (`GraphUnavailableError` for a server it cannot reach); a required connection tries to
+  open again on its next call, an optional one is marked down and opened again in the background
+  (see "Optional connections"). After shutdown no call opens it again: it fails with
+  `GraphUnavailableError`.
+- The health check of a connection that has not opened yet is `UP` (`connection: idle`) without a
+  ping, so readiness does not wait for it and the check never opens it.
+- `.native` before the open throws the developer error `leyyo.graphdb.not-open`: await
+  `connection.connect()` first, read it after a call, or make the connection eager.
+- The memory graph (`GraphdbMemory`) opens nothing real and loads no library, so it opens at
+  bootstrap by default; `eager: false` leaves it for its first call too.
+- The migrations and seeds of `@leyyo/graphdb-migrate` that run at start open only the connections
+  they have steps for.
+
+An eager connection opens at bootstrap; a required one that cannot open stops the start. Whether
+a connection is eager, the first that is set wins:
+
+| Where                                                                                               | Reaches                               |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `GRAPHDB_EAGER` (`GraphdbConfig`, `GRAPHDB_CONFIG`)                                                 | every graph connection of the process |
+| `eager` of its options (`GraphdbOpenOptions`): `.configure({ eager })`, or `GRAPHDB_{DRIVER}_EAGER` | that connection                       |
+| the driver's default (`static defaultEager`)                                                        | off; on for the memory graph          |
+
+```ts
+GraphdbNeo4j.create().configure(GRAPHDB_NEO4J_CONFIG).attach(); // checked at start, opened by its first call
+GraphdbArango.create('social')
+  .configure({ ...options, eager: true })
+  .attach(); // opened at bootstrap
+```
+
+`GRAPHDB_EAGER=true` makes operations open every graph connection at start without a code change;
+`GRAPHDB_EAGER=false` leaves every one, the memory graph too, for its first call. A connection
+named other than `main` reads its own key, `GRAPHDB_{DRIVER}_{NAME}_EAGER`
+(`GRAPHDB_NEO4J_SOCIAL_EAGER`). `connection.$leyyo.isEager()` tells what was decided, once the
+config is loaded.
 
 ## Transactions
 
@@ -144,8 +189,9 @@ A hook is attached at three levels (`docs/hooks.md` of leyyo/common-mono, sectio
 
 ## Optional connections
 
-Every connection is required: one that cannot open at bootstrap stops the start. A connection
-the application can run without says so where it is defined:
+Every connection is required: an eager one that cannot open at bootstrap stops the start, and one
+that opens on its first call fails that call. A connection the application can run without says
+so where it is defined:
 
 ```ts
 GraphdbNeo4j.named('recommendations').configure(RECOMMENDATIONS_CONFIG).optional();
@@ -161,7 +207,8 @@ Its health check shows `required: false`, and `usedBy` lists the classes that in
 
 ## Health and metrics
 
-`GraphHost` registers a non-critical health check per connection, `graphdb-<name>` (`ping()`), in
+`GraphHost` registers a non-critical health check per connection, `graphdb-<name>` (`ping()`; `UP`
+and idle until the connection opens), in
 `healthChecks` of `@leyyo/core`, and `graphdbMetrics` measures the operations through
 `metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 
@@ -186,7 +233,7 @@ Every driver is `Graphdb{Driver}` and extends `GraphdbBase`; its setup takes one
 optional `.native(...)` with the library's own options, and `.attach()`. The name is `main` without
 one; another name reads `GRAPHDB_{DRIVER}_{NAME}_*`. The server's options are the same for every
 driver (`GraphdbServerOptions`: `url`, `database`, `user`, `password`, `pool`, `connectTimeoutMs`,
-`queryTimeoutMs`; 5 minutes by default, `0` turns it off, and it bounds opening the connection
+`eager` (from `GraphdbOpenOptions`), `queryTimeoutMs`; 5 minutes by default, `0` turns it off, and it bounds opening the connection
 too), and a driver's config extends `GraphdbServerConfig` (`GRAPHDB_{DRIVER}_URL`, ...). A time
 limit is a whole number of milliseconds from `0` to 2147483647; another value (a negative, a
 fraction, `NaN`) is refused with the DeveloperError `leyyo.graphdb.invalid-option` when the options
@@ -219,7 +266,7 @@ tests read their server from its keys with `testTool.envOf('GRAPHDB_NEO4J')` of
 import { GraphdbMemory } from '@leyyo/graphdb/testing';
 
 const social = GraphdbMemory.create('social').configure({}).attach(); // no server
-await social.connect(); // or GraphHost at bootstrap
+await social.connect(); // or GraphHost at bootstrap: the memory graph is eager by default
 
 const graph = social.native; // a MemoryGraph
 graph.addUnique('Person', 'email');
@@ -232,6 +279,10 @@ graph.neighbors(ada.id, { type: 'KNOWS', direction: 'out' }); // 'out', 'in' or 
 graph.traverse(ada.id, { maxDepth: 3 }); // nearest first, each node once
 graph.shortestPath(ada.id, bob.id); // the nodes of the path, or undefined
 ```
+
+Its options (`GraphdbMemoryOptions`, the same as `GraphdbOpenOptions`) say only when it opens:
+`{}` opens it at bootstrap, `{ eager: false }` leaves it for its first call (a `ping`, ...), and
+`.native` before then throws `leyyo.graphdb.not-open`.
 
 What the memory graph covers: nodes with labels and properties, edges with a type and properties
 (add, find, update, remove; removing a node removes its edges), unique constraints of a label and
@@ -246,7 +297,11 @@ or persistence: the graph lives as long as the connection object.
 
 ## Environment variables
 
-None: the package reads no environment variable.
+| Key             | Type                 | Default    | Secret | Aliases |
+| --------------- | -------------------- | ---------- | ------ | ------- |
+| `GRAPHDB_EAGER` | boolean \| undefined | (optional) |        |         |
+
+`GraphdbConfig` (`GRAPHDB_CONFIG`): `true` opens every graph connection at start, `false` leaves every one for its first call; it wins over the `eager` of each connection (`GRAPHDB_{DRIVER}_EAGER`, `.configure(...)`).
 
 ## Errors
 

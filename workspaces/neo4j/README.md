@@ -38,8 +38,17 @@
 
 # @leyyo/graphdb-neo4j
 
-The Neo4j driver of `@leyyo/graphdb`, on `neo4j-driver`. Applications import `neo4j` from here
-and never install it themselves.
+The Neo4j driver of `@leyyo/graphdb`, on `neo4j-driver`. Applications (and
+`@leyyo/graphdb-memgraph`) import `neo4j` from `@leyyo/graphdb-neo4j/sdk` and never install it
+themselves. The main entry does not re-export it: importing the driver loads no neo4j-driver, and
+the driver loads it when a connection opens.
+
+**Breaking:** `neo4j` no longer comes from `@leyyo/graphdb-neo4j`. A project that imported it from
+there changes the import:
+
+```ts
+import { neo4j } from '@leyyo/graphdb-neo4j/sdk'; // was: import { neo4j } from '@leyyo/graphdb-neo4j'
+```
 
 ```ts
 import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
@@ -52,6 +61,11 @@ const social = GraphdbNeo4j.create('social')
 
 await main.execute('MATCH (p:Person {id: $id}) SET p.name = $name', { id: 7, name: 'Ada' });
 ```
+
+A connection opens on its first call (see "When a connection opens" of `@leyyo/graphdb`), and
+the driver loads neo4j-driver then; its config is still read and checked at start.
+`GRAPHDB_NEO4J_EAGER=true` (or `eager: true`) opens it at bootstrap, and `GRAPHDB_EAGER` wins over
+both. `.native` before the open throws `leyyo.graphdb.not-open`.
 
 Queries are Cypher with `$name` parameters, each run as an auto-commit query in a write session,
 so schema changes and `CALL { ... } IN TRANSACTIONS` work too. A row is a record as an object;
@@ -84,6 +98,7 @@ no longer answers. Memgraph works the same way.
 | `GRAPHDB_NEO4J_POOL_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_NEO4J_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_NEO4J_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_NEO4J_EAGER`                | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -93,7 +108,11 @@ The package defines no error classes.
 
 ## Developer error codes
 
-The package defines no developer error codes.
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                     | Message                                        |
+| ------------------------ | ---------------------------------------------- |
+| `leyyo.graphdb.not-open` | neo4j-driver is loaded when a connection opens |
 
 ## Literals
 

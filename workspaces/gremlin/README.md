@@ -39,8 +39,16 @@
 # @leyyo/graphdb-gremlin
 
 The Gremlin driver of `@leyyo/graphdb`, on `gremlin`: any database behind a Gremlin Server
-(JanusGraph, TinkerGraph, Cosmos DB, Neptune). Applications import `gremlin` from here and never
-install it themselves.
+(JanusGraph, TinkerGraph, Cosmos DB, Neptune). Applications import `gremlin` from
+`@leyyo/graphdb-gremlin/sdk` and never install it themselves. The main entry does not re-export it:
+importing the driver loads no gremlin, and the driver loads it when a connection opens.
+
+**Breaking:** `gremlin` no longer comes from `@leyyo/graphdb-gremlin`. A project that imported it
+from there changes the import:
+
+```ts
+import { gremlin } from '@leyyo/graphdb-gremlin/sdk'; // was: import { gremlin } from '@leyyo/graphdb-gremlin'
+```
 
 ```ts
 import { GRAPHDB_GREMLIN_CONFIG, GraphdbGremlin } from '@leyyo/graphdb-gremlin';
@@ -53,6 +61,11 @@ const kg = GraphdbGremlin.create('kg')
 
 await kg.execute("g.V().has('person', 'id', id).values('name')", { id: 7 });
 ```
+
+A connection opens on its first call (see "When a connection opens" of `@leyyo/graphdb`), and
+the driver loads gremlin then; its config is still read and checked at start.
+`GRAPHDB_GREMLIN_EAGER=true` (or `eager: true`) opens it at bootstrap, and `GRAPHDB_EAGER` wins over
+both. `.native` before the open throws `leyyo.graphdb.not-open`.
 
 `execute` submits a Gremlin script with its parameters as bindings; the rows are the items of the
 result set as gremlin gives them (a `Map` for `valueMap()` and `project()`). `native` is gremlin's
@@ -107,6 +120,7 @@ the client gave up on.
 | `GRAPHDB_GREMLIN_POOL_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_GREMLIN_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_GREMLIN_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_GREMLIN_EAGER`                | boolean \| undefined | (optional) |        |         |
 | `GRAPHDB_GREMLIN_TRAVERSAL_SOURCE`     | text \| undefined    | (optional) |        |         |
 | `GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS`   | integer              | `60000`    |        |         |
 
@@ -118,7 +132,11 @@ The package defines no error classes.
 
 ## Developer error codes
 
-The package defines no developer error codes.
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                     | Message                                   |
+| ------------------------ | ----------------------------------------- |
+| `leyyo.graphdb.not-open` | gremlin is loaded when a connection opens |
 
 ## Literals
 

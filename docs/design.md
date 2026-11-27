@@ -8,7 +8,8 @@ Named connections to graph databases, set up the same way for every database and
 application through DI. It follows leyyo/sql-mono: a thin layer, not a data access library.
 
 - one setup chain per database, with the same Leyyo options for all of them,
-- named connections, opened at bootstrap and closed at shutdown,
+- named connections, opened on their first call (at bootstrap when eager, section 12) and closed
+  at shutdown,
 - one `execute` for a query in the database's own language, the driver's own client (`native`)
   for everything else,
 - one set of error classes, mapped from every driver's errors.
@@ -28,13 +29,13 @@ Out of scope, for good or for now:
 
 Databases are not providers (`prv.6.1`). The shape is the one of sql-mono:
 
-| sql-mono      | graphdb-mono   | Role                                                        |
-| ------------- | -------------- | ----------------------------------------------------------- |
-| `SqlDatabase` | `GraphdbBase`  | abstract base of a connection; drivers extend it            |
-| `SqlSetup`    | `GraphdbSetup` | the setup chain, ending with `.attach()`                    |
-| `sqls`        | `graphs`       | the pool of attached connections, by name                   |
-| `SqlHost`     | `GraphHost`    | joins the lifecycle: opens at bootstrap, closes at shutdown |
-| `@InjectSql`  | `@InjectGraph` | lazy accessor over the pool                                 |
+| sql-mono      | graphdb-mono   | Role                                                                       |
+| ------------- | -------------- | -------------------------------------------------------------------------- |
+| `SqlDatabase` | `GraphdbBase`  | abstract base of a connection; drivers extend it                           |
+| `SqlSetup`    | `GraphdbSetup` | the setup chain, ending with `.attach()`                                   |
+| `sqls`        | `graphs`       | the pool of attached connections, by name                                  |
+| `SqlHost`     | `GraphHost`    | joins the lifecycle: opens the eager ones at bootstrap, closes at shutdown |
+| `@InjectSql`  | `@InjectGraph` | lazy accessor over the pool                                                |
 
 The setup keeps the rules of the provider chain where they fit (`prv.7`): a `create(name?)` per
 driver, setup and running in two classes, each setup method called once, a setup attached once,
@@ -57,7 +58,9 @@ a setup left without `.attach()` attached at the start, nothing attached on impo
   databases too, and the package name says the database, like every other driver.
 - No `graphdb-types` and no `graphdb-contracts`: nothing is shared with front ends.
 - `@leyyo/core` and `@leyyo/graphdb` are peer dependencies of every driver.
-- A driver is the only package that installs its library, and re-exports it (`prv.3.2`).
+- A driver is the only package that installs its library, and re-exports it from its `/sdk` entry
+  (`prv.3.2`; `neo4j` from `@leyyo/graphdb-neo4j/sdk`, `dgraph`, `aql` / `arangojs` / `Database`,
+  `gremlin`), never from its main entry, so importing the driver loads no library.
 - **Memgraph** speaks Bolt and Cypher, so it uses `neo4j-driver` too. To keep one copy of the
   library, `@leyyo/graphdb-memgraph` builds on `@leyyo/graphdb-neo4j` as a peer dependency
   (like `pubsub-redis` on `cache-redis`): `GraphdbMemgraph extends GraphdbNeo4j`, with its own
@@ -87,7 +90,8 @@ const social = GraphdbArango.create('social')
 - Memgraph only speaks Neo4j's Bolt protocol: its class extends `GraphdbNeo4j`, its config
   (`GRAPHDB_MEMGRAPH_*`) is its own with no fallback (`dsr.5.7`).
 - `.attach()` creates the connection, adds it to the pool and returns it. Nothing connects before
-  `GraphHost` opens it at bootstrap.
+  bootstrap; then `GraphHost` opens the eager connections, and any other opens on its first call
+  (section 12).
 
 ## 5. Common options
 
@@ -100,6 +104,7 @@ interface GraphdbServerOptions {
   pool?: { max?: number; idleTimeoutMs?: number };
   connectTimeoutMs?: number;
   queryTimeoutMs?: number;
+  eager?: boolean; // GraphdbOpenOptions: open at bootstrap (section 12)
 }
 ```
 
@@ -128,9 +133,10 @@ class FriendService {
 
 As in sql-mono: lazy accessors, a missing connection or one of another class is a
 `DeveloperError` on first access. `GraphHost` is `@Injectable`, joins the application when
-`@leyyo/graphdb` is imported, opens every connection at bootstrap (one that fails stops the
-start; opening verifies the connection: `verifyConnectivity`, a version call, ...) and closes them
-at shutdown; a connection that fails to close is logged as a warning and the others still close.
+`@leyyo/graphdb` is imported, reads the config of every connection at bootstrap, opens the eager
+ones then (a required one that fails stops the start) and leaves the others for their first call
+(section 12). Opening verifies the connection (`verifyConnectivity`, a version call, ...). It
+closes them at shutdown; a connection that fails to close is logged as a warning and the others still close.
 An open in flight is shared by a second `connect` (a probe) and waited for by `close`, which then
 closes its client, so a shutdown during a probe leaves no client open (wave 4, 2026-11-16).
 Opening takes at most the query ceiling (`queryTimeoutMs`, 5 minutes by default, `0` off,
@@ -299,3 +305,35 @@ options?)` attaches a `GraphdbHook` (`= SourceHook`) or a transport; the base te
     on the first request only) and a peer of the ArcadeDB and Neptune drivers. A request signer
     (or another `Authorization` scheme) and a raw answer of an error status in `HttpClient` would
     let `graphHttp` move onto it; they are gaps of `@leyyo/http` (`htp.3.5`).
+15. **Open on the first call** (2026-11-27, broker-308). A connection opens on its first call
+    unless it is eager, the drivers load their library with `await import(...)` when it opens, and
+    each driver re-exports its library from its `/sdk` entry only (section 12).
+
+## 12. When a connection opens (decided 2026-11-27)
+
+- `GraphHost` reads and checks the options of every attached connection at bootstrap, so a missing
+  or wrong key stops the start whether the connection opens then or not. It registers each with
+  `connections` of `@leyyo/core` (`ConnectionSpec`: `open`, `probe`, `unavailable`, `direction`,
+  `isEager`) and starts them: an eager connection opens at bootstrap, any other is idle until its
+  first call (`execute`, `transaction`, `getRecord`, `setRecordIf`, `ping`), which opens it through
+  `connection.ensureOpen()` (`openOnFirstUse` of `GraphdbBase`; concurrent first calls share one
+  open). A graph database is `outbound` (`static direction`). The health check of an idle
+  connection is `UP` without a ping, and the ping never opens it.
+- Which connection is eager: `GRAPHDB_EAGER` (`GraphdbConfig`, `GRAPHDB_CONFIG`, for every
+  connection) wins; else the connection's own `eager` (`GraphdbOpenOptions`, which
+  `GraphdbServerOptions`, Neptune's options and `GraphdbMemoryOptions` extend; the key
+  `GRAPHDB_{DRIVER}_EAGER`, `GRAPHDB_{DRIVER}_{NAME}_EAGER` for a named one); else the driver's
+  `static defaultEager` (`false` on `GraphdbBase`, `true` for the memory graph, which opens nothing
+  real). `$leyyo.isEager()` gives the result once the config is loaded.
+- A driver loads its library in `open()` with `await import(...)` (types with `import type`), through
+  a cached loader per driver (`src/<driver>-library.ts`), and re-exports it only from
+  `@leyyo/graphdb-{driver}/sdk`; the main entry no longer exports `neo4j`, `dgraph`, `aql`,
+  `arangojs`, `Database` or `gremlin` (breaking). A process whose connection never opens never
+  loads the library. Error mapping needs no loaded library: the gRPC codes of Dgraph are written in
+  the driver, an ArangoDB answer is told by its `isArangoError` mark, and before the load no error
+  can be one of the library's classes.
+- A first open that fails fails that call: a required connection tries again on its next call, an
+  optional one is marked down and reopened in the background, as at bootstrap. After shutdown no
+  call opens a connection again.
+- The migrations and seeds of `@leyyo/graphdb-migrate` that run at start open only the connections
+  they have steps for.

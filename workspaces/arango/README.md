@@ -37,7 +37,16 @@
 # @leyyo/graphdb-arango
 
 The ArangoDB driver of `@leyyo/graphdb`, on `arangojs`. Applications import `arangojs`, `aql` and
-`Database` from here and never install the library themselves.
+`Database` from `@leyyo/graphdb-arango/sdk` and never install the library themselves. The main
+entry does not re-export them: importing the driver loads no arangojs, and the driver loads it
+when a connection opens.
+
+**Breaking:** `aql`, `arangojs` and `Database` no longer come from `@leyyo/graphdb-arango`. A
+project that imported them from there changes the import:
+
+```ts
+import { aql, type Database } from '@leyyo/graphdb-arango/sdk';
+```
 
 ```ts
 import { GRAPHDB_ARANGO_CONFIG, GraphdbArango } from '@leyyo/graphdb-arango';
@@ -50,6 +59,11 @@ const social = GraphdbArango.create('social')
 
 await social.execute('INSERT { name: @name } INTO @@users', { '@users': 'users', name: 'Ada' });
 ```
+
+A connection opens on its first call (see "When a connection opens" of `@leyyo/graphdb`), and
+the driver loads arangojs then; its config is still read and checked at start.
+`GRAPHDB_ARANGO_EAGER=true` (or `eager: true`) opens it at bootstrap, and `GRAPHDB_EAGER` wins over
+both. `.native` before the open throws `leyyo.graphdb.not-open`.
 
 Queries are AQL with `@name` parameters (`@@name` for a collection); the rows are the items of the
 cursor. `native` is arangojs's `Database`: collections, graphs and transactions go through it, and
@@ -79,6 +93,7 @@ query (`TO_STRING(doc.big)`).
 | `GRAPHDB_ARANGO_POOL_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_ARANGO_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_ARANGO_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
+| `GRAPHDB_ARANGO_EAGER`                | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

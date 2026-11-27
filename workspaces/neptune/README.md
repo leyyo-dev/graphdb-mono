@@ -74,6 +74,11 @@ const kg = GraphdbNeptune.create('kg')
 await kg.execute('MATCH (p:Person {id: $id}) RETURN p.name AS name', { id: 7 });
 ```
 
+A connection opens on its first call (see "When a connection opens" of `@leyyo/graphdb`); its
+config is still read and checked at start. `GRAPHDB_NEPTUNE_EAGER=true` (or `eager: true`) opens
+it at bootstrap, and `GRAPHDB_EAGER` wins over both. `.native` before the open throws
+`leyyo.graphdb.not-open`.
+
 Queries are openCypher with `$name` parameters; the rows are the `results` of the answer. With
 `isIam` every request is signed for `neptune-db` by `awsCredentials.signerOf` of
 `@leyyo/cloud-aws` (`awsSigV4Signer` of `@leyyo/http-signers`), the credentials read once per
@@ -105,6 +110,7 @@ HTTPS calls without a login, so there is no user, password, pool or connect time
 | `GRAPHDB_NEPTUNE_ROLE_SESSION_NAME`       | text \| undefined    | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_EXTERNAL_ID`             | text \| undefined    | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_WEB_IDENTITY_TOKEN_FILE` | text \| undefined    | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_EAGER`                   | boolean \| undefined | (optional) |        |              |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

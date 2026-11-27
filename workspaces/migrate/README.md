@@ -97,3 +97,9 @@ graphdbMigrations.define({
 | `GRAPHDB_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), off by default         |
 | `GRAPHDB_SEED_ON_START`     | seeds at start (`leyyo start --seed`), off by default                 |
 | `graphdbMigrate.migrate()`  | the same from code; `.seed(...)`                                      |
+
+At start, the migrations run at bootstrap right after `GraphHost` has checked the config of the
+connections and opened the eager ones, and the seeds at the end of bootstrap; both before the ready
+stage. They open only the connections they have steps for: a connection left for its first call
+(`@leyyo/graphdb`, "When a connection opens") that has no migration or seed stays closed and opens
+on its first call later. A connection that cannot open, or a failing step, stops the start.

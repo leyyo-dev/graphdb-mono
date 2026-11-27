@@ -30,8 +30,9 @@
 # @leyyo/graphdb-mono
 
 Graph databases of the Leyyo platform for Node.js: the graph base and its drivers. A connection is
-named, set up the same way for every database, opens at bootstrap and closes at shutdown, and is
-injected into services. It runs a query in the database's own language with `execute`; everything
+named, set up the same way for every database, opens on its first call (at bootstrap when it is
+eager) and closes at shutdown, and is injected into services. A driver loads its library only when
+a connection opens and re-exports it from its `/sdk` entry (`@leyyo/graphdb-neo4j/sdk`). It runs a query in the database's own language with `execute`; everything
 else goes through the library's own client (`native`). Errors of every library come out as the
 same error classes. Each workspace versions on its own. The design is in `docs/design.md`.
 

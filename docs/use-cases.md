@@ -18,8 +18,9 @@ custom provider around the library by hand, with its own `onModuleInit` / `onApp
 its own config keys and its own injection token. Each database ends up set up differently.
 
 **What Leyyo offers.** One setup chain for every driver (`create(name?)`, `.configure(...)`,
-optional `.native(...)`, `.attach()`), opened at bootstrap and closed at shutdown by `GraphHost`,
-and injected lazily by name and, when needed, by class:
+optional `.native(...)`, `.attach()`), checked at bootstrap, opened on its first call (at
+bootstrap when it is eager) and closed at shutdown by `GraphHost`, and injected lazily by name and,
+when needed, by class:
 
 ```ts
 import { Injectable } from '@leyyo/core';
@@ -46,7 +47,8 @@ class FriendService {
 
 - Neo4j, Memgraph, Dgraph, ArangoDB, ArcadeDB, Neptune and any Gremlin Server (JanusGraph,
   TinkerGraph, Cosmos DB) are set up the same way; learning one driver is learning all of them.
-- A connection that cannot open stops the start, instead of failing on the first request.
+- A wrong config stops the start; an eager connection that cannot open stops it too, instead of
+  failing on the first request.
 - A shutdown closes every connection, also one still opening, and a failed close never keeps the
   others open.
 - Another named connection reads its own keys (`GRAPHDB_NEO4J_REPORTS_*`) with no extra code.
@@ -312,6 +314,7 @@ Dgraph or Gremlin.
 **What Leyyo offers.** `graphdbMigrations.define(...)` and files in the database's own language
 (`.cypher`, `.aql`, ArcadeDB `.sql`, `.dql`, `.gremlin`, checksummed), the history and the lease in
 records, `leyyo migrate graphdb --neo4j`, `GRAPHDB_MIGRATE_ON_START` (`leyyo start --migrate`).
+At start they open only the connections they have steps for.
 
 **What it brings.** The rules of the SQL, document and wide column migrations, one engine
 (`@leyyo/migrate`); constraints and indexes shipped with the code on seven databases.
@@ -321,6 +324,46 @@ common format would be a language of its own. The lease needed an atomic write t
 have, so every driver got one in its own language.
 
 **graphdb-u20**
+
+## A graph connection that opens on its first call (2026-11-27)
+
+**Situation.** A service attaches a Neo4j connection for its recommendations and an ArangoDB one
+that only an admin report reads. Its pods start often (autoscaling, deploys), and every start loads
+neo4j-driver and arangojs, connects to both servers and waits for them, though most pods never run
+the report before they are replaced. A CLI task of the same image pays the same to run one query.
+
+**In NestJS.** A graph client made in a custom provider's factory or in `onModuleInit` is loaded
+with the module and connects when the module starts; the community Neo4j modules do the same.
+Opening late means writing the lazy client by hand, per provider.
+
+**What Leyyo offers.** A graph connection opens on its first call (`execute`, `transaction`, a
+record, a ping); its config is still read and checked at start, so a missing key stops the start.
+The driver loads its library only when the connection opens, and keeps it out of its main entry
+(`@leyyo/graphdb-neo4j/sdk`, `-arango/sdk`, `-dgraph/sdk`, `-gremlin/sdk`).
+`.configure({ eager: true })`, `GRAPHDB_{DRIVER}_EAGER` or the area's `GRAPHDB_EAGER` (which wins)
+open it at bootstrap again where that matters more; the memory graph is eager by default.
+
+```ts
+GraphdbNeo4j.create().configure(GRAPHDB_NEO4J_CONFIG).attach(); // checked at start, opened by its first call
+GraphdbArango.create('reports').configure(GRAPHDB_ARANGO_CONFIG).attach(); // GRAPHDB_ARANGO_REPORTS_EAGER=true to open it at start
+// GRAPHDB_EAGER=true: every graph connection opens at start, without a code change
+```
+
+**What it brings.**
+
+- A pod that never uses a connection never connects nor loads its library; the start is shorter.
+- The health check is `UP` (idle) without a ping until the connection opens, so a connection
+  nobody used yet never takes a pod out of traffic.
+- Concurrent first calls share one open.
+- A first open that fails costs one call: a required connection fails it and tries again on its
+  next; an optional one is marked down, fails its calls at once and is opened again in the
+  background.
+- The cost moves to the first call: it pays the connect and the load, and a wrong password or an
+  unreachable server shows there, not at start. `GRAPHDB_EAGER=true` brings the start-time check
+  back without a code change.
+- Migrations and seeds at start open only the connections they have steps for.
+
+**graphdb-u168** graphdb-t164, graphdb-t165, graphdb-t166, graphdb-t167
 
 ## At parity with NestJS
 

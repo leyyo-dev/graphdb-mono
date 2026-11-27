@@ -68,6 +68,11 @@ await kg.execute('CREATE (:Person {id: $id})', { id: 7 });
 await kg.native.query('SELECT FROM Person WHERE id = :id', { id: 7 }, { language: 'sql' });
 ```
 
+A connection opens on its first call (see "When a connection opens" of `@leyyo/graphdb`); its
+config is still read and checked at start. `GRAPHDB_ARCADE_EAGER=true` (or `eager: true`) opens it
+at bootstrap, and `GRAPHDB_EAGER` wins over both. `.native` before the open throws
+`leyyo.graphdb.not-open`.
+
 `execute` runs a command in the connection's language with named parameters (`:name` in SQL,
 `$name` in Cypher); the rows are the `result` of the answer. `native` is an `ArcadeClient`:
 `command(...)` and the read-only `query(...)` in any language (`ArcadeLanguageItems`). It throws
@@ -87,6 +92,7 @@ used.
 | `GRAPHDB_ARCADE_PASSWORD`         | text \| undefined                                | (optional) | secret |         |
 | `GRAPHDB_ARCADE_QUERY_TIMEOUT_MS` | integer \| undefined                             | (optional) |        |         |
 | `GRAPHDB_ARCADE_LANGUAGE`         | leyyo.graphdb.arcade.ArcadeLanguage \| undefined | (optional) |        |         |
+| `GRAPHDB_ARCADE_EAGER`            | boolean \| undefined                             | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
