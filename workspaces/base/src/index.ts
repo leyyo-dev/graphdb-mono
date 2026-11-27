@@ -6,6 +6,7 @@ export {
   GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS,
   GraphdbBase,
   type GraphdbBaseLeyyo,
+  type GraphdbOpenOptions,
   type GraphdbSettings,
   type GraphExecutor,
   type GraphNativeTransaction,
@@ -14,6 +15,7 @@ export {
   type GraphTransaction,
   type GraphTransactionOptions,
 } from './base.ts';
+export { GRAPHDB_CONFIG, GraphdbConfig } from './config/graphdb.config.ts';
 export { GraphdbPoolConfig, GraphdbServerConfig } from './config/server-config.dto.ts';
 export type { GraphdbPoolOptions, GraphdbServerOptions } from './server.ts';
 export { GraphAuthenticationError } from './graph-authentication.error.ts';

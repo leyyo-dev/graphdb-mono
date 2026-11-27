@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-neo4j",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "The Neo4j driver of the Leyyo graph base, on neo4j-driver (Bolt, Cypher)",
   "keywords": [
     "leyyo",
@@ -32,6 +32,11 @@
       "@leyyo/graphdb-mono": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./sdk": {
+      "@leyyo/graphdb-mono": "./src/sdk.ts",
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
     }
   },
   "files": [
@@ -57,11 +62,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.61",
-    "@leyyo/graphdb": "^2.0.0"
+    "@leyyo/core": "^2.0.112",
+    "@leyyo/graphdb": "^2.0.23"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.61",
+    "@leyyo/core": "^2.0.112",
     "@leyyo/graphdb": "*"
   },
   "dependencies": {

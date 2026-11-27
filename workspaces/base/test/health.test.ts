@@ -29,7 +29,10 @@ afterEach(async () => {
 describe('health checks', () => {
   test('[graphdb-t73] a refused grant or a timed-out query fails that call only; the connection stays up', async () => {
     config.load({ sources: [testTool.source()] });
-    const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
+    const cache = FakeDatabase.create('cache')
+      .configure({ url: 'fake://', eager: true })
+      .optional()
+      .attach();
     const host = new GraphHost();
     await host.connect();
     cache.native.next = fakeLibraryError('auth', 'permission denied');
@@ -71,7 +74,10 @@ describe('health checks', () => {
 
   test('[graphdb-t75] a throttled call is GraphQuotaError (429, 2026-11-15); it fails that call only', async () => {
     config.load({ sources: [testTool.source()] });
-    const cache = FakeDatabase.create('cache').configure({ url: 'fake://' }).optional().attach();
+    const cache = FakeDatabase.create('cache')
+      .configure({ url: 'fake://', eager: true })
+      .optional()
+      .attach();
     const host = new GraphHost();
     await host.connect();
     cache.native.next = fakeLibraryError('quota', 'too many requests');

@@ -1,5 +1,6 @@
 import { Config, Field, Sealed } from '@leyyo/core';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
+import type { GraphdbOpenOptions } from '@leyyo/graphdb';
 import type { NeptuneCredentialProvider } from '../client.ts';
 
 /** The FQN of `GraphdbNeptuneConfig`, its token in `.configure(...)`. */
@@ -11,7 +12,7 @@ export const GRAPHDB_NEPTUNE_CONFIG = 'leyyo.graphdb.neptune.GraphdbNeptuneConfi
  * them), used with `isIam`. Requests are single HTTPS calls without a login, so there is no user,
  * password, pool or connect timeout.
  */
-export interface GraphdbNeptuneConf extends AwsCredentialsOptions {
+export interface GraphdbNeptuneConf extends AwsCredentialsOptions, GraphdbOpenOptions {
   /** The openCypher HTTPS endpoint of the cluster, e.g. `https://host:8182`. */
   readonly url: string;
   /** How long a query may run. */
@@ -48,4 +49,9 @@ export class GraphdbNeptuneConfig
   @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
   /** `GRAPHDB_NEPTUNE_IS_IAM`: sign every request with SigV4. */
   @Field('boolean | undefined') @Sealed() isIam: boolean | undefined;
+  /**
+   * `GRAPHDB_NEPTUNE_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `GRAPHDB_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

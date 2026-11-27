@@ -16,9 +16,9 @@ import {
   type GraphParams,
   type GraphdbHook,
 } from '@leyyo/graphdb';
-import neo4j from 'neo4j-driver';
 import type { Config, Driver, Session } from 'neo4j-driver';
 import { GraphdbNeo4jConfig, type GraphdbNeo4jOptions } from './config/neo4j.config.ts';
+import { neo4jLibrary, type Neo4jModule } from './neo4j-library.ts';
 
 /**
  * The setup of `GraphdbNeo4j` (and of a driver on its protocol): `.configure(...)`, `.native(...)`
@@ -140,7 +140,12 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     this._keepsIntegers = this._library.disableLosslessIntegers === false;
   }
 
+  /**
+   * Loads neo4j-driver (an application whose connection never opens never loads it), creates the
+   * driver and checks that the server answers.
+   */
   protected async open(): Promise<Driver> {
+    const neo4j = await neo4jLibrary.load();
     const options = this.resolved();
     const { url, user, password, database } = options;
     const auth = user === undefined ? undefined : neo4j.auth.basic(user, password ?? '');
@@ -158,6 +163,11 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     return driver;
   }
 
+  /** neo4j-driver, loaded by `open`; the code that runs on an open connection reads it. */
+  private get _neo4j(): Neo4jModule {
+    return neo4jLibrary.module;
+  }
+
   protected async shut(native: Driver): Promise<void> {
     await native.close();
   }
@@ -167,7 +177,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
     // An auto-commit query: schema changes and `CALL { ... } IN TRANSACTIONS` need one.
     const session = native.session({
-      defaultAccessMode: neo4j.session.WRITE,
+      defaultAccessMode: this._neo4j.session.WRITE,
       ...(database === undefined ? {} : { database }),
     });
     let isLost = false;
@@ -193,7 +203,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     const { database } = this.resolved();
     const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
     const session = native.session({
-      defaultAccessMode: neo4j.session.WRITE,
+      defaultAccessMode: this._neo4j.session.WRITE,
       ...(database === undefined ? {} : { database }),
     });
     let tx;
@@ -287,10 +297,10 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   private _giveUp(native: Driver, op: string): void {
     const options = this.resolved();
     const { url, user, password } = options;
-    const auth = user === undefined ? undefined : neo4j.auth.basic(user, password ?? '');
+    const auth = user === undefined ? undefined : this._neo4j.auth.basic(user, password ?? '');
     let next: Driver | undefined;
     try {
-      next = neo4j.driver(url, auth, this._configOf(options, this._library, false));
+      next = this._neo4j.driver(url, auth, this._configOf(options, this._library, false));
     } catch (e) {
       log.warn('A Neo4j driver to replace one that stopped answering could not be created', e, {
         database: this.name,
@@ -419,7 +429,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   /** One parameter value with its safe integers turned into Integers. */
   private _valueOf(value: unknown): unknown {
     if (typeof value === 'number') {
-      return Number.isSafeInteger(value) ? neo4j.int(value) : value;
+      return Number.isSafeInteger(value) ? this._neo4j.int(value) : value;
     }
     if (Array.isArray(value)) {
       return value.map((v) => this._valueOf(v));
@@ -449,7 +459,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
 
   /** One value of a row with its `Integer`s turned into numbers, or strings beyond 2^53. */
   private _resultOf(value: unknown): unknown {
-    if (neo4j.isInt(value)) {
+    if (this._neo4j.isInt(value)) {
       return value.inSafeRange() ? value.toNumber() : value.toString();
     }
     if (Array.isArray(value)) {
@@ -463,30 +473,30 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
       return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, this._resultOf(v)]));
     }
     if (
-      neo4j.isNode(value) ||
-      neo4j.isRelationship(value) ||
-      neo4j.isUnboundRelationship(value) ||
-      neo4j.isPath(value) ||
-      neo4j.isPathSegment(value)
+      this._neo4j.isNode(value) ||
+      this._neo4j.isRelationship(value) ||
+      this._neo4j.isUnboundRelationship(value) ||
+      this._neo4j.isPath(value) ||
+      this._neo4j.isPathSegment(value)
     ) {
       return this._cloneOf(value, (v) => this._resultOf(v), false);
     }
     if (this._isTemporalOrSpatial(value)) {
       // As neo4j-driver builds them with `disableLosslessIntegers`: each Integer field a number.
-      return this._cloneOf(value, (v) => (neo4j.isInt(v) ? v.toNumberOrInfinity() : v), true);
+      return this._cloneOf(value, (v) => (this._neo4j.isInt(v) ? v.toNumberOrInfinity() : v), true);
     }
     return value;
   }
 
   private _isTemporalOrSpatial(value: object): boolean {
     return (
-      neo4j.isDate(value) ||
-      neo4j.isDateTime(value) ||
-      neo4j.isLocalDateTime(value) ||
-      neo4j.isLocalTime(value) ||
-      neo4j.isTime(value) ||
-      neo4j.isDuration(value) ||
-      neo4j.isPoint(value)
+      this._neo4j.isDate(value) ||
+      this._neo4j.isDateTime(value) ||
+      this._neo4j.isLocalDateTime(value) ||
+      this._neo4j.isLocalTime(value) ||
+      this._neo4j.isTime(value) ||
+      this._neo4j.isDuration(value) ||
+      this._neo4j.isPoint(value)
     );
   }
 

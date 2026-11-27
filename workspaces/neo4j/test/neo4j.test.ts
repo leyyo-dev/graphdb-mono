@@ -13,7 +13,8 @@ import {
   graphs,
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
-import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j, neo4j } from '@leyyo/graphdb-neo4j';
+import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
+import { neo4j } from '@leyyo/graphdb-neo4j/sdk';
 import { config, envSource } from '@leyyo/core';
 
 // Runs against a real server when GRAPHDB_NEO4J_URL is set (neo4j://host:7687, with GRAPHDB_NEO4J_USER,

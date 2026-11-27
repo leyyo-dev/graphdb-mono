@@ -12,8 +12,10 @@ developer tools (version, commit, publish, banner) come from the global leyyo CL
 - `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
   of every package, and a dev dependency for its own tests.
 - `@leyyo/graphdb` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
-- The library of a driver is installed by that driver only and re-exported from it
-  (`neo4j-driver`, `arangojs`, `dgraph-js`, `gremlin`). Memgraph builds on `@leyyo/graphdb-neo4j`
+- The library of a driver is installed by that driver only, loaded with `await import(...)` when
+  a connection opens (a cached loader per driver, `src/<driver>-library.ts`; types with
+  `import type`), and re-exported only from its `/sdk` entry (`neo4j-driver`, `arangojs`,
+  `dgraph-js`, `gremlin`), so importing a driver loads no library (`dsr.3.8`). Memgraph builds on `@leyyo/graphdb-neo4j`
   as a peer dependency, so `neo4j-driver` has one copy. ArcadeDB and Neptune send through the
   `http-client` provider of `@leyyo/http` (`graphHttp`, never `fetch`); Neptune signs with the
   SigV4 signer of the AWS SDK. Their tests attach `FetchProvider` of `@leyyo/http-fetch` (a dev
@@ -34,8 +36,12 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `Graphdb{Driver}` extends `GraphdbBase`, its setup `GraphdbSetup` (`.configure(...)`,
   `.native(...)`, `.attach()`); its config `Graphdb{Driver}Config` (`GRAPHDB_{DRIVER}_*`, most
   extending `GraphdbServerConfig`) is on demand. `.attach()` adds the connection to the pool
-  (`graphs.get(name)`, `main` by default, `@InjectGraph`), and `GraphHost` opens and closes them
-  with the lifecycle.
+  (`graphs.get(name)`, `main` by default, `@InjectGraph`), and `GraphHost` reads every config at
+  bootstrap and registers the connections with `connections` of `@leyyo/core`: a graph database is
+  `outbound` (`static direction`), so a connection opens on its first call (`ensureOpen` in the
+  base), at bootstrap only when eager (`eager`, `GRAPHDB_{DRIVER}_EAGER`, `GRAPHDB_EAGER`, which
+  wins; the memory graph is eager by default, `static defaultEager`). Tests that need an open at
+  bootstrap (the contract suite) configure `eager: true`.
 - A driver maps the errors of its library to the error classes of `@leyyo/graphdb` in
   `errorClassOf`. A client of our own (ArcadeDB, Neptune) throws them itself.
 - `GraphHost` registers a non-critical health check per connection (`graphdb-<name>`) in

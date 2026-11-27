@@ -21,7 +21,8 @@ import {
   GraphdbGremlinConfig,
   type GraphdbGremlinOptions,
 } from './config/gremlin.config.ts';
-import gremlin from 'gremlin';
+import type gremlin from 'gremlin';
+import { gremlinLibrary } from './gremlin-library.ts';
 
 /** The client of gremlin. */
 type GremlinClient = gremlin.driver.Client;
@@ -155,9 +156,14 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     this._library = library ?? {};
   }
 
+  /**
+   * Loads gremlin (an application whose connection never opens never loads it), opens the client
+   * and checks that the server answers.
+   */
   protected async open(): Promise<GremlinClient> {
     const options = this.resolved();
     this.checkLimitOption('requestTimeoutMs', options.requestTimeoutMs);
+    const gremlin = await gremlinLibrary.load();
     const client = new gremlin.driver.Client(options.url, this._optionsOf(options, this._library));
     try {
       await this._timed('connect', () => client.open());
@@ -268,7 +274,10 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
   /** Replaces the client of the connection when it is `client`, and drops `client`. */
   private _giveUp(client: GremlinClient, op: string): void {
     const options = this.resolved();
-    const next = new gremlin.driver.Client(options.url, this._optionsOf(options, this._library));
+    const next = new gremlinLibrary.module.driver.Client(
+      options.url,
+      this._optionsOf(options, this._library),
+    );
     if (this.replaceNative(client, next)) {
       log.warn('a Gremlin request ran out of its time; the connection is replaced', {
         database: this.name,
@@ -313,7 +322,7 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
       );
     }
     const options = this.resolved();
-    const session = new gremlin.driver.Client(options.url, {
+    const session = new gremlinLibrary.module.driver.Client(options.url, {
       ...this._optionsOf(options, this._library),
       session: randomUUID(),
     });
@@ -515,7 +524,7 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
       graph.user === undefined
         ? {}
         : {
-            authenticator: new gremlin.driver.auth.PlainTextSaslAuthenticator(
+            authenticator: new gremlinLibrary.module.driver.auth.PlainTextSaslAuthenticator(
               graph.user,
               graph.password ?? '',
             ),

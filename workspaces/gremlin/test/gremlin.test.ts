@@ -19,8 +19,8 @@ import {
   GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS,
   GraphdbGremlin,
   GraphdbGremlinConfig,
-  gremlin,
 } from '@leyyo/graphdb-gremlin';
+import { gremlin } from '@leyyo/graphdb-gremlin/sdk';
 
 // Runs against a real server when GRAPHDB_GREMLIN_URL is set (ws://host:8182/gremlin, with GRAPHDB_GREMLIN_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.

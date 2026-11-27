@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { strict as assert } from 'node:assert';
-import { config, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
+import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { graphs, type GraphdbBase } from '@leyyo/graphdb';
+import { GraphHost, graphs, type GraphdbBase } from '@leyyo/graphdb';
 import { GraphdbMemory } from '@leyyo/graphdb/testing';
 import { GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
 import { MigrateLeaseLostError, MigrateLockTimeoutError } from '@leyyo/migrate';
@@ -13,6 +13,7 @@ import {
   GRAPHDB_MIGRATE_HISTORY_KEY,
   GRAPHDB_MIGRATE_LEASE_KEY,
   graphdbMigrate,
+  GraphdbMigrateHost,
   graphdbMigrations,
   graphdbSeeds,
   statementSplitter,
@@ -45,6 +46,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.useRealTimers();
   await Promise.allSettled(graphs.list().map((d) => d.close()));
+  connections.$testReset();
   graphs.$testReset();
   graphdbMigrations.$testReset();
   graphdbSeeds.$testReset();
@@ -215,5 +217,35 @@ describe('a history written by another runner', () => {
     // The next step never ran, and the other runner's history stands as it wrote it.
     testMatch.same(ran, ['1']);
     assert.equal(await db.getRecord(GRAPHDB_MIGRATE_HISTORY_KEY), other);
+  });
+});
+
+describe('the migrations at start', () => {
+  test('[graphdb-t167] GRAPHDB_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it, leaves them idle', async () => {
+    const ran: string[] = [];
+    brandsMigration(ran);
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ DEPLOY_ENV: 'test', GRAPHDB_MIGRATE_ON_START: 'true' }, 'env')],
+    });
+    const main = GraphdbMemory.create().configure({ eager: false }).attach();
+    const other = GraphdbMemory.create('other').configure({ eager: false }).attach();
+    await new GraphHost().connect();
+    assert.equal(main.isConnected, false);
+    await new GraphdbMigrateHost().migrate();
+    assert.equal(main.isConnected, true);
+    assert.equal(other.isConnected, false);
+    assert.equal(connections.find('graphdb', 'other')?.isIdle, true);
+    testMatch.same(ran, ['1']);
+    await main.close();
+    connections.$testReset();
+    graphs.$testReset();
+    config.$testReset();
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+    const idle = GraphdbMemory.create().configure({ eager: false }).attach();
+    await new GraphHost().connect();
+    await new GraphdbMigrateHost().migrate();
+    assert.equal(idle.isConnected, false);
+    testMatch.same(ran, ['1']);
   });
 });

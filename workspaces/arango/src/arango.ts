@@ -17,10 +17,16 @@ import {
   type GraphdbSettings,
   type GraphdbHook,
 } from '@leyyo/graphdb';
-import { Database } from 'arangojs';
+import type { Database } from 'arangojs';
 import type { ConfigOptions } from 'arangojs/configuration';
-import { isArangoError, isNetworkError, ResponseTimeoutError } from 'arangojs/errors';
+import { arangoLibrary } from './arango-library.ts';
 import { GraphdbArangoConfig, type GraphdbArangoOptions } from './config/arango.config.ts';
+
+/** An error of an answer of ArangoDB, as arangojs marks it (`isArangoError` of `arangojs/errors`). */
+interface ArangoAnswerError {
+  readonly errorNum: number;
+  readonly code?: number | undefined;
+}
 
 /**
  * The setup of `GraphdbArango`: `.configure(...)`, `.native(...)` with the config of arangojs
@@ -100,7 +106,12 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
     this._library = library ?? {};
   }
 
+  /**
+   * Loads arangojs (an application whose connection never opens never loads it), creates the
+   * client and checks that the server answers.
+   */
   protected async open(): Promise<Database> {
+    const { Database } = await arangoLibrary.load();
     const db = new Database(this._configOf(this.resolved(), this._library));
     try {
       await db.version();
@@ -175,7 +186,7 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
       await native.createCollection(RECORDS);
     } catch (e) {
       // Another process created it at the same time.
-      if (!(isArangoError(e) && e.errorNum === DUPLICATE_NAME)) {
+      if (!(this._isArangoError(e) && e.errorNum === DUPLICATE_NAME)) {
         throw e;
       }
     }
@@ -214,7 +225,7 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
         });
         return true;
       } catch (e) {
-        if (isArangoError(e) && e.errorNum === UNIQUE_VIOLATED) {
+        if (this._isArangoError(e) && e.errorNum === UNIQUE_VIOLATED) {
           return false;
         }
         throw e;
@@ -230,22 +241,37 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {
-    if (isArangoError(e)) {
+    if (this._isArangoError(e)) {
       return (
         ERROR_NUMS[e.errorNum] ??
         (e.errorNum >= 1501 && e.errorNum <= 1599 ? GraphQueryError : undefined) ??
         STATUSES[e.code ?? 0]
       );
     }
-    if (e instanceof ResponseTimeoutError) {
+    // Before the library is loaded no error is one of its classes.
+    const errors = arangoLibrary.errors;
+    if (errors === undefined) {
+      return undefined;
+    }
+    if (e instanceof errors.ResponseTimeoutError) {
       // The timeout of one query (queryTimeoutMs), not a broken connection.
       return GraphTimeoutError;
     }
-    if (isNetworkError(e)) {
+    if (errors.isNetworkError(e)) {
       const status = 'code' in e && typeof e.code === 'number' ? e.code : undefined;
       return status === undefined ? GraphUnavailableError : STATUSES[status];
     }
     return undefined;
+  }
+
+  /** Whether `e` is an error of an answer of ArangoDB; read from its mark, without the library. */
+  private _isArangoError(e: unknown): e is ArangoAnswerError {
+    return (
+      typeof e === 'object' &&
+      e !== null &&
+      (e as { isArangoError?: unknown }).isArangoError === true &&
+      typeof (e as { errorNum?: unknown }).errorNum === 'number'
+    );
   }
 
   /** The arangojs config: `.native(...)` with the options over it. */

@@ -11,7 +11,8 @@ export const GRAPHDB_SEED_CONFIG = 'leyyo.graphdb.migrate.GraphdbSeedConfig';
 export class GraphdbMigrateConfig {
   /**
    * `GRAPHDB_MIGRATE_ON_START` (`leyyo start --migrate`): applies the pending migrations of every
-   * attached graph connection at bootstrap, once it is open and before anything serves.
+   * attached graph connection at bootstrap, before anything serves; a connection with steps opens
+   * for it, also one that would open on its first call.
    */
   @Field('boolean') onStart = false;
 }

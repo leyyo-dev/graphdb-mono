@@ -48,7 +48,9 @@ describe('setup', () => {
 
 describe('host', () => {
   test('[graphdb-t59] a connection that cannot open stops the bootstrap with a mapped error', async () => {
-    const db = FakeDatabase.create('broken').configure(URL).attach();
+    const db = FakeDatabase.create('broken')
+      .configure({ ...URL, eager: true })
+      .attach();
     db.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new GraphHost().connect());
     assert.ok(error instanceof GraphDatabaseError);

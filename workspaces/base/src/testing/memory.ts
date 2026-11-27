@@ -9,6 +9,7 @@ import {
   GraphUnavailableError,
   type GraphErrorClass,
   type GraphdbHook,
+  type GraphdbOpenOptions,
 } from '@leyyo/graphdb';
 import { MemoryDirectionItems, type MemoryDirection } from './memory-direction.ts';
 
@@ -428,10 +429,13 @@ export class MemoryGraph {
   }
 }
 
-/** The options of a memory graph: none. */
-export type GraphdbMemoryOptions = Readonly<Record<string, never>>;
+/**
+ * The options of a memory graph: only when it opens. It opens at start unless `eager: false` (or
+ * `GRAPHDB_EAGER`) says otherwise.
+ */
+export type GraphdbMemoryOptions = GraphdbOpenOptions;
 
-/** The setup of `GraphdbMemory`: `.configure({})` and `.attach()`. */
+/** The setup of `GraphdbMemory`: `.configure({})` (or `{ eager: false }`) and `.attach()`. */
 export class GraphdbMemorySetup extends GraphdbSetup<GraphdbMemory, GraphdbMemoryOptions> {}
 
 /**
@@ -443,6 +447,8 @@ export class GraphdbMemorySetup extends GraphdbSetup<GraphdbMemory, GraphdbMemor
 export class GraphdbMemory extends GraphdbBase<MemoryGraph, GraphdbMemoryOptions> {
   protected readonly pingQuery: string = '';
   private readonly _graph: MemoryGraph;
+  /** Opens at start unless `eager: false` (or `GRAPHDB_EAGER`) says otherwise. */
+  static override defaultEager = true;
 
   /** The setup of a memory graph. */
   static create(name?: string): GraphdbMemorySetup {
@@ -463,13 +469,14 @@ export class GraphdbMemory extends GraphdbBase<MemoryGraph, GraphdbMemoryOptions
   }
 
   /**
-   * Answers while the connection is open.
+   * Answers while the connection is open; one left for its first call (`eager: false`) opens here.
    * @throws {GraphUnavailableError} when it is closed.
    */
-  override ping(): Promise<void> {
-    return this.isConnected
-      ? Promise.resolve()
-      : Promise.reject(new GraphUnavailableError({ database: this.name, op: 'ping' }));
+  override async ping(): Promise<void> {
+    await this.openOnFirstUse();
+    if (!this.isConnected) {
+      throw new GraphUnavailableError({ database: this.name, op: 'ping' });
+    }
   }
 
   protected open(): Promise<MemoryGraph> {

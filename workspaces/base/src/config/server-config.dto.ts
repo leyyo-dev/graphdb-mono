@@ -11,7 +11,7 @@ export class GraphdbPoolConfig implements GraphdbPoolOptions {
 
 /**
  * The fields of a graph server's config, `<PREFIX>_URL`, `_DATABASE`, `_USER`, `_PASSWORD`,
- * `_POOL_*`, `_CONNECT_TIMEOUT_MS`, `_QUERY_TIMEOUT_MS`. A driver's config class extends it under
+ * `_POOL_*`, `_CONNECT_TIMEOUT_MS`, `_QUERY_TIMEOUT_MS`, `_EAGER`. A driver's config class extends it under
  * its own `@Config`.
  */
 export class GraphdbServerConfig implements GraphdbServerOptions {
@@ -29,4 +29,9 @@ export class GraphdbServerConfig implements GraphdbServerOptions {
   @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
   /** How long a query may run. */
   @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  /**
+   * `<PREFIX>_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `GRAPHDB_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

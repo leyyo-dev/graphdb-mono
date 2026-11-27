@@ -1,5 +1,6 @@
 import {
   connections,
+  type ConnectionSpec,
   Injectable,
   logger,
   type Connection,
@@ -8,6 +9,7 @@ import {
   healthChecks,
 } from '@leyyo/core';
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
+import type { GraphdbBase } from './base.ts';
 import { graphs } from './pool.ts';
 
 const log = logger.named('leyyo.graphdb.GraphHost');
@@ -15,32 +17,44 @@ const log = logger.named('leyyo.graphdb.GraphHost');
 // The pool with the methods the package uses itself.
 
 /**
- * Puts the graph connections into the lifecycle: they open at bootstrap and close at shutdown.
- * Every connection gets a non-critical health check, `graphdb-<name>`, through `healthChecks` of
- * `@leyyo/core`; it runs once the application plugs a health package into the core. Joins the
+ * Puts the graph connections into the lifecycle: an eager connection (`.configure({ eager: true })`,
+ * `GRAPHDB_<DRIVER>_EAGER`, `GRAPHDB_EAGER`, the memory graph by default) opens at bootstrap, any
+ * other on its first call; all close at shutdown. Every connection gets a non-critical health
+ * check, `graphdb-<name>`, through `healthChecks` of `@leyyo/core` (`UP` and idle until the
+ * connection opens); it runs once the application plugs a health package into the core. Joins the
  * application when the package is imported; never call it yourself.
  */
 @Injectable()
 export class GraphHost {
   /**
-   * Attaches the setups left without `.attach()` and opens every connection; a required one that
-   * fails stops the start, an optional one (`.optional()`) is tried again in the background.
+   * Attaches the setups left without `.attach()`, reads the config of every connection (a wrong
+   * config stops the start, opened or not), then opens the eager ones; any other opens on its first
+   * call (its driver loads its library then). A required one that fails stops the start, an
+   * optional one (`.optional()`) is tried again in the background.
    */
   @OnBootstrap()
   async connect(): Promise<void> {
     graphs.$leyyo.verify();
-    await Promise.all(
-      graphs.list().map((d) =>
-        connections.open({
-          area: 'graphdb',
-          name: d.name,
-          open: () => d.connect(),
-          probe: () => connections.probe(d),
-          unavailable: () => new GraphUnavailableError({ database: d.name, op: 'down' }),
-        }),
-      ),
-    );
+    const list = graphs.list();
+    // Read and checked at start, also for a connection that opens later.
+    list.forEach((d) => d.$leyyo.options());
+    const specs = list.map((d) => this._specOf(d));
+    specs.forEach((s) => connections.register(s));
+    await Promise.all(specs.map((s) => connections.start(s)));
     this._registerChecks();
+  }
+
+  /** How `connections` opens a connection, and when (its direction, whether it is eager). */
+  private _specOf(db: GraphdbBase): ConnectionSpec {
+    return {
+      area: 'graphdb',
+      name: db.name,
+      open: () => db.connect(),
+      probe: () => connections.probe(db),
+      unavailable: () => new GraphUnavailableError({ database: db.name, op: 'down' }),
+      direction: db.direction,
+      isEager: db.$leyyo.isEager(),
+    };
   }
 
   /**

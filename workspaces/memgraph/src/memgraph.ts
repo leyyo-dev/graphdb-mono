@@ -5,7 +5,8 @@ import {
   GraphTimeoutError,
   type GraphErrorClass,
 } from '@leyyo/graphdb';
-import { GraphdbNeo4j, GraphdbNeo4jSetup, type neo4j } from '@leyyo/graphdb-neo4j';
+import { GraphdbNeo4j, GraphdbNeo4jSetup } from '@leyyo/graphdb-neo4j';
+import type { neo4j } from '@leyyo/graphdb-neo4j/sdk';
 import { GraphdbMemgraphConfig } from './config/memgraph.config.ts';
 
 /** The driver of neo4j-driver, the `native` of the connection. */

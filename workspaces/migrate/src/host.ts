@@ -9,12 +9,19 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 /**
  * Applies the migrations at bootstrap when `GRAPHDB_MIGRATE_ON_START` is on: after `GraphHost`
- * opened the connections, before the ready stage. A run of `leyyo run` skips it. Joins the
+ * registered the connections, before the ready stage. A connection with steps opens here, on the
+ * first call of its run (a connection opens on its first call otherwise); one without steps stays
+ * as it is. A run of `leyyo run` skips it. Joins the
  * application when the package is imported.
  */
 @Injectable()
 export class GraphdbMigrateHost {
-  /** Applies the pending migrations of every attached connection, when asked to. */
+  /**
+   * Applies the pending migrations of every attached connection, when asked to; the connections
+   * with steps open for it.
+   * @throws {BaseError} the error of a connection that cannot open, or of a failing step, which
+   * stops the start.
+   */
   @OnBootstrap({ after: [GraphHost], timeoutMs: MAX_TIMER_MS })
   async migrate(): Promise<void> {
     if (!tasks.isTask && config.get(GraphdbMigrateConfig).onStart) {

@@ -1,5 +1,7 @@
 import {
   BaseError,
+  config,
+  type ConnectionDirection,
   connections,
   DeveloperError,
   logger,
@@ -12,6 +14,7 @@ import { GraphConflictError } from './graph-conflict.error.ts';
 import { GraphConstraintError } from './graph-constraint.error.ts';
 import { GraphDatabaseError } from './graph-database.error.ts';
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
+import { GraphdbConfig } from './config/graphdb.config.ts';
 import { graphdbHooks, type GraphdbHook } from './hooks.ts';
 import { graphHttp } from './http.ts';
 import { graphdbMetrics, type GraphOperation } from './metrics.ts';
@@ -97,6 +100,18 @@ export const GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
  */
 export type GraphdbSettings<O extends object, C extends object> = SourceSettings<O, C>;
 
+/** When a graph connection opens; the options of every driver and of the memory graph extend it. */
+export interface GraphdbOpenOptions {
+  /**
+   * Whether the connection opens at start. Off by default (on for the memory graph): a graph
+   * database only takes the application's calls, so it opens on its first call (a query, a
+   * transaction, a record, a ping), where the driver loads its library and makes its client, and a
+   * wrong secret shows there. Its config is still read and checked at start. `GRAPHDB_EAGER` wins
+   * over it.
+   */
+  readonly eager?: boolean | undefined;
+}
+
 /**
  * What only the packages of leyyo use of a connection (`nam.1.6`).
  * @internal
@@ -106,6 +121,11 @@ export interface GraphdbBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Whether the connection opens at start: `GRAPHDB_EAGER`, else its own `eager`, else the
+   * driver's `defaultEager`. Reads its options (after the config load).
+   */
+  isEager(): boolean;
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -114,8 +134,8 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const MAX_TIMER_MS = 2_147_483_647;
 
 /**
- * A named connection to a graph database. Drivers extend it; the lifecycle opens it at bootstrap
- * and closes it at shutdown.
+ * A named connection to a graph database. Drivers extend it; it opens on its first call (at
+ * bootstrap when it is eager) and the lifecycle closes it at shutdown.
  */
 export abstract class GraphdbBase<N = unknown, O extends object = object, C extends object = O> {
   /**
@@ -138,6 +158,21 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     const setup = this.create(name);
     return { configure: (value) => setup.configure(value) };
   }
+
+  /**
+   * What the driver does with its server: `outbound` for a graph database (it only takes the
+   * application's calls; nothing inbound is mounted on it). Read by `GraphHost` to decide when the
+   * connection opens (`connections.start` of `@leyyo/core`).
+   */
+  static direction: ConnectionDirection = 'outbound';
+
+  /**
+   * Whether a connection of the driver opens at start when neither its own `eager` (option or key)
+   * nor `GRAPHDB_EAGER` says: off, so it opens on its first call. The memory graph says `true`: it
+   * loads no library and opens nothing real, so its `native` reads right after the start;
+   * `eager: false` still makes it open on its first call.
+   */
+  static defaultEager = false;
 
   /** The name of the connection, unique among the graph connections of the process. */
   readonly name: string;
@@ -191,8 +226,20 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * @internal
    */
   get $leyyo(): GraphdbBaseLeyyo<O> {
-    this._graphdbLeyyo ??= { options: () => this.resolved(), library: this._graphdbLibrary };
+    this._graphdbLeyyo ??= {
+      options: () => this.resolved(),
+      library: this._graphdbLibrary,
+      isEager: () =>
+        this._areaSettings()?.eager ??
+        ((this.resolved() as GraphdbOpenOptions).eager ??
+          (this.constructor as { defaultEager?: boolean }).defaultEager) === true,
+    };
     return this._graphdbLeyyo;
+  }
+
+  /** What the driver does with its server: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
   }
 
   /**
@@ -312,8 +359,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
         'The native client exists once the connection is open',
         {
           database: this.name,
-          hint: 'The client of the library is created when the connection opens at bootstrap (GraphHost); before it there is none.',
-          fix: 'Read native in a method that runs after the start (a request handler, an @OnReady method), not in a constructor or at import time.',
+          hint: 'The client of the library is created when the connection opens: on its first call, or at bootstrap (GraphHost) for an eager one; before that there is none.',
+          fix: `Await connect() of the "${this.name}" connection before reading native, read it after a call, or open it at start with .configure({ eager: true }) (GRAPHDB_<DRIVER>_EAGER=true, GRAPHDB_EAGER=true).`,
         },
       );
     }
@@ -339,8 +386,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Does
-   * nothing when it is open; a second call while one is in flight shares it. Opening takes at most
+   * Opens the connection: `GraphHost` calls it at bootstrap for an eager connection, else its first
+   * call does, after the config is loaded. Does nothing when it is open; a second call while one is in flight shares it. Opening takes at most
    * the query ceiling (`queryTimeoutMs`, 5 minutes by default, `0` turns it off), since it ends with
    * a check of the database; a client that opens later is closed. Once open, the hooks are told
    * (`opened`): the connection's own, else those of `graphs.hook(...)` and `sourceHooks`.
@@ -464,7 +511,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * Runs one query in the database's own language with its parameters.
-   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * @throws {GraphUnavailableError} when the connection cannot open (it opens on its first call) or is closed, and the other error classes,
    * mapped from the library's error.
    */
   execute<R = Record<string, unknown>>(
@@ -480,7 +527,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * (`@leyyo/graphdb-migrate`); `undefined` when there is none.
    * @throws {DeveloperError} `leyyo.graphdb.invalid-record-key`,
    * `leyyo.graphdb.no-compare-and-set` for a database that cannot write a record atomically.
-   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * @throws {GraphUnavailableError} when the connection cannot open (it opens on its first call) or is closed, and the other error classes,
    * mapped from the library's error.
    */
   getRecord(key: string): Promise<string | undefined> {
@@ -502,7 +549,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * differs is.
    * @returns Whether it was written.
    * @throws {DeveloperError} `leyyo.graphdb.invalid-record-key`, `leyyo.graphdb.no-compare-and-set`.
-   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * @throws {GraphUnavailableError} when the connection cannot open (it opens on its first call) or is closed, and the other error classes,
    * mapped from the library's error.
    */
   setRecordIf(
@@ -566,7 +613,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * when it throws, which `transaction` throws again as it is. Measured as `transaction`; only the
    * database's own failures (begin, a query, commit) tell the state of an optional connection, never
    * an error of the work itself.
-   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * @throws {GraphUnavailableError} when the connection cannot open (it opens on its first call) or is closed, and the other error classes,
    * mapped from the library's error.
    * @throws {DeveloperError} `leyyo.graphdb.no-transactions` for a database without them.
    */
@@ -653,7 +700,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * The health check of the database: runs `pingQuery`, measured as `ping`, not as `execute`.
-   * @throws {GraphUnavailableError} when the connection is not open, and the other error classes,
+   * @throws {GraphUnavailableError} when the connection cannot open (it opens on its first call) or is closed, and the other error classes,
    * mapped from the library's error.
    */
   async ping(): Promise<void> {
@@ -694,7 +741,11 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /** The query of `ping`, in the database's own language. */
   protected abstract readonly pingQuery: string;
-  /** Creates the client of the library and checks that the database answers. */
+  /**
+   * Creates the client of the library and checks that the database answers. A driver loads its
+   * library here (`await import(...)`, types with `import type`), so an application whose
+   * connection never opens never loads it.
+   */
   protected abstract open(): Promise<N>;
   /** Closes the client of the library. */
   protected abstract shut(native: N): Promise<void>;
@@ -744,6 +795,25 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
+   * Opens a connection left for its first call, through its entry in `connections` of
+   * `@leyyo/core` (`ensureOpen`): concurrent first calls share one open, and an optional one known
+   * to be down fails at once. Does nothing when it is open, or when no host registered it (the
+   * operation then fails with `GraphUnavailableError`).
+   * @throws {BaseError} what the open throws, or `GraphUnavailableError` once the host stopped.
+   */
+  protected async openOnFirstUse(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    await connections.find('graphdb', this.name)?.ensureOpen();
+  }
+
+  /** `GRAPHDB_EAGER`, once the config is loaded. */
+  private _areaSettings(): GraphdbConfig | undefined {
+    return config.isLoaded ? config.get(GraphdbConfig) : undefined;
+  }
+
+  /**
    * Runs an operation and measures it for `graphdbMetrics`: its count by result and its duration.
    * The labels are the connection and the operation, never the query, its parameters, node ids or
    * graph labels.
@@ -761,6 +831,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     }
     const startedAt = performance.now();
     try {
+      if (op !== 'connect') {
+        await this.openOnFirstUse();
+      }
       const result = await work();
       graphdbMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
       connection?.report();

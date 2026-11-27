@@ -14,7 +14,9 @@ dataSourceContractSuite(9, {
   area: 'graphdb',
   tech: 'fake',
   pool: graphs,
-  setup: (name) => FakeDatabase.create(name).configure({ url: 'fake://' }),
+  // The contract opens every connection at bootstrap: eager, as before connections opened on their
+  // first call (broker-308); the lazy open is covered by graphdb-t164 and the tests after it.
+  setup: (name) => FakeDatabase.create(name).configure({ url: 'fake://', eager: true }),
   bare: (name) => FakeDatabase.create(name),
   host: () => new GraphHost(),
   operate: (db) => db.execute('RETURN 1'),

@@ -36,4 +36,9 @@ export class GraphdbArcadeConfig implements GraphdbArcadeOptions {
   @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
   /** `GRAPHDB_ARCADE_LANGUAGE`: the language of `execute`; `sql` when missing. */
   @Field('leyyo.graphdb.arcade.ArcadeLanguage | undefined') language: ArcadeLanguage | undefined;
+  /**
+   * `GRAPHDB_ARCADE_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `GRAPHDB_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

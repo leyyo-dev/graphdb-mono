@@ -14,7 +14,8 @@ import {
   type GraphExecutor,
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
-import { dgraph, GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
+import { GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
+import { dgraph } from '@leyyo/graphdb-dgraph/sdk';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';
 
 // Runs against a real server when GRAPHDB_DGRAPH_URL is set (dgraph://host:9080, with GRAPHDB_DGRAPH_USER,

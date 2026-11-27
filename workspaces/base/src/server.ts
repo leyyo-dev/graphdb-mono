@@ -1,3 +1,5 @@
+import type { GraphdbOpenOptions } from './base.ts';
+
 /** The pool of connections; the driver's defaults when missing. */
 export interface GraphdbPoolOptions {
   /** The most connections open at once. */
@@ -10,7 +12,7 @@ export interface GraphdbPoolOptions {
  * The options of a graph server, the same for every driver that has one; each driver's options
  * extend them and narrow what it needs.
  */
-export interface GraphdbServerOptions {
+export interface GraphdbServerOptions extends GraphdbOpenOptions {
   /**
    * Where the server is, in the driver's scheme: `neo4j://`, `bolt://`, `http(s)://`, `ws(s)://`,
    * `dgraph://`. Credentials never go into the URL; they are `user` and `password`.

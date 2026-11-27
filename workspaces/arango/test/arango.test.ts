@@ -16,7 +16,8 @@ import {
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
 import { ResponseTimeoutError } from 'arangojs/errors';
-import { GraphdbArango, type Database } from '@leyyo/graphdb-arango';
+import { GraphdbArango } from '@leyyo/graphdb-arango';
+import type { Database } from '@leyyo/graphdb-arango/sdk';
 
 // Runs against a real server when GRAPHDB_ARANGO_URL is set (http://host:8529, with GRAPHDB_ARANGO_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
@@ -96,7 +97,10 @@ describe('error mapping', () => {
     assert.equal(db.isConnected, false);
   });
 
-  test('[graphdb-t25] a timed-out request, a 403 and a 408 / 504 are not GraphUnavailableError', () => {
+  test('[graphdb-t25] a timed-out request, a 403 and a 408 / 504 are not GraphUnavailableError', async () => {
+    // arangojs is loaded when a connection opens; its errors come only from a loaded library.
+    const loader = GraphdbArango.create('loader').configure({ url: 'http://127.0.0.1:1' }).attach();
+    await assert.rejects(loader.connect(), GraphUnavailableError);
     const db = GraphdbArango.create().configure({ url: 'http://localhost:8529' }).attach();
     const timedOut = new ResponseTimeoutError(undefined, new Request('http://localhost:8529'));
     assert.ok(db.mapError(timedOut) instanceof GraphTimeoutError);

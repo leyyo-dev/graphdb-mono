@@ -14,22 +14,25 @@ import {
   type GraphdbSettings,
   type GraphdbHook,
 } from '@leyyo/graphdb';
-import dgraph from 'dgraph-js';
 import type { DgraphClient } from 'dgraph-js';
 import { GraphdbDgraphConfig, type GraphdbDgraphOptions } from './config/dgraph.config.ts';
+import { dgraphLibrary } from './dgraph-library.ts';
 
 /** The setup of `GraphdbDgraph`: `.configure(...)` and `.attach()`; it takes no `.native(...)`. */
 export class GraphdbDgraphSetup extends GraphdbSetup<GraphdbDgraph, GraphdbDgraphOptions> {}
 
-/** gRPC status codes. */
+/**
+ * gRPC status codes, fixed by the gRPC protocol (`grpc/doc/statuscodes.md`); written here, so
+ * mapping an error needs no library loaded.
+ */
 const STATUSES: Readonly<Record<number, GraphErrorClass>> = {
-  [dgraph.grpc.status.ABORTED]: GraphConflictError,
-  [dgraph.grpc.status.DEADLINE_EXCEEDED]: GraphTimeoutError,
-  [dgraph.grpc.status.UNAVAILABLE]: GraphUnavailableError,
-  [dgraph.grpc.status.RESOURCE_EXHAUSTED]: GraphQuotaError,
-  [dgraph.grpc.status.UNAUTHENTICATED]: GraphAuthenticationError,
-  [dgraph.grpc.status.PERMISSION_DENIED]: GraphAuthenticationError,
-  [dgraph.grpc.status.INVALID_ARGUMENT]: GraphQueryError,
+  10: GraphConflictError, // ABORTED
+  4: GraphTimeoutError, // DEADLINE_EXCEEDED
+  14: GraphUnavailableError, // UNAVAILABLE
+  8: GraphQuotaError, // RESOURCE_EXHAUSTED
+  16: GraphAuthenticationError, // UNAUTHENTICATED
+  7: GraphAuthenticationError, // PERMISSION_DENIED
+  3: GraphQueryError, // INVALID_ARGUMENT
 };
 
 const DECODER = new TextDecoder();
@@ -46,7 +49,7 @@ const RECORD_KEY = 'leyyo.record.key';
 const RECORD_VALUE = 'leyyo.record.value';
 
 /** The gRPC status UNKNOWN, which Dgraph gives most of its errors. */
-const UNKNOWN: number = dgraph.grpc.status.UNKNOWN;
+const UNKNOWN = 2;
 
 /**
  * Messages of Dgraph, which gives most of its errors the status UNKNOWN; read only for that status
@@ -89,7 +92,12 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     super('dgraph', name, settings, undefined, hooks);
   }
 
+  /**
+   * Loads dgraph-js (an application whose connection never opens never loads it), opens the client
+   * and checks that the server answers.
+   */
   protected async open(): Promise<DgraphClient> {
+    const dgraph = await dgraphLibrary.load();
     const graph = this.resolved();
     const client = await dgraph.open(this._urlOf(graph));
     try {
@@ -130,7 +138,7 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
    * look up the same key in one moment conflict and one of them is aborted.
    */
   protected override async prepareRecords(native: DgraphClient): Promise<void> {
-    const op = new dgraph.Operation();
+    const op = new dgraphLibrary.module.Operation();
     op.setSchema(`${RECORD_KEY}: string @index(exact) @upsert .\n${RECORD_VALUE}: string .`);
     await native.alter(op);
   }
@@ -165,6 +173,7 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
       // Removing a missing record: nothing to write, only to check.
       return (await this.readRecord(native, key)) === undefined;
     }
+    const dgraph = dgraphLibrary.module;
     const request = new dgraph.Request();
     // The map's type comes from google-protobuf, which the lint's type service does not resolve.
     const vars = (request as unknown as VarsRequest).getVarsMap();
@@ -234,9 +243,7 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
   }
 
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {
-    if (e === dgraph.ERR_ABORTED) {
-      return GraphConflictError;
-    }
+    // dgraph-js's ERR_ABORTED ("Transaction has been aborted") is read by MESSAGES below.
     const status =
       typeof e === 'object' && e !== null && 'code' in e && typeof e.code === 'number'
         ? e.code
