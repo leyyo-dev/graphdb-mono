@@ -16,6 +16,10 @@ export {
   type GraphTransactionOptions,
 } from './base.ts';
 export { GRAPHDB_CONFIG, GraphdbConfig } from './config/graphdb.config.ts';
+export {
+  GraphdbConnectionScopeItems,
+  type GraphdbConnectionScope,
+} from './graphdb-connection-scope.ts';
 export { GraphdbPoolConfig, GraphdbServerConfig } from './config/server-config.dto.ts';
 export type { GraphdbPoolOptions, GraphdbServerOptions } from './server.ts';
 export { GraphAuthenticationError } from './graph-authentication.error.ts';

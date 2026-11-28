@@ -15,6 +15,7 @@ import { GraphConstraintError } from './graph-constraint.error.ts';
 import { GraphDatabaseError } from './graph-database.error.ts';
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
 import { GraphdbConfig } from './config/graphdb.config.ts';
+import type { GraphdbConnectionScope } from './graphdb-connection-scope.ts';
 import { graphdbHooks, type GraphdbHook } from './hooks.ts';
 import { graphHttp } from './http.ts';
 import { graphdbMetrics, type GraphOperation } from './metrics.ts';
@@ -100,7 +101,10 @@ export const GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
  */
 export type GraphdbSettings<O extends object, C extends object> = SourceSettings<O, C>;
 
-/** When a graph connection opens; the options of every driver and of the memory graph extend it. */
+/**
+ * When a graph connection opens and how long its client lives; the options of every driver and of
+ * the memory graph extend it.
+ */
 export interface GraphdbOpenOptions {
   /**
    * Whether the connection opens at start. Off by default (on for the memory graph): a graph
@@ -110,6 +114,13 @@ export interface GraphdbOpenOptions {
    * over it.
    */
   readonly eager?: boolean | undefined;
+  /**
+   * How long the client of the connection lives: `process` (default), one client for the process;
+   * `request`, one client per request, only on a driver that runs per request
+   * (`connectionScopes`), else a developer error (`leyyo.graphdb.unsupported-scope`). Given in code
+   * only: no driver config reads it, as it follows the runtime, not the deployment.
+   */
+  readonly connectionScope?: GraphdbConnectionScope | undefined;
 }
 
 /**
@@ -132,6 +143,9 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /** The longest time `setTimeout` waits (about 24.8 days); a longer one fires at once. */
 const MAX_TIMER_MS = 2_147_483_647;
+
+/** The scopes of a driver that opens one client for the process. */
+const PROCESS_SCOPE: readonly GraphdbConnectionScope[] = Object.freeze(['process']);
 
 /**
  * A named connection to a graph database. Drivers extend it; it opens on its first call (at
@@ -192,8 +206,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
 
   /**
    * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
-   * connection's own hooks (`.hook(...)` of its setup).
-   * @throws {DeveloperError} `leyyo.graphdb.invalid-name`.
+   * connection's own hooks (`.hook(...)` of its setup). Options given in code are checked here; a
+   * config when it is read.
+   * @throws {DeveloperError} `leyyo.graphdb.invalid-name`, `leyyo.graphdb.unsupported-scope`.
    */
   protected constructor(
     tech: string,
@@ -219,6 +234,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     this._graphdbSettings = settings;
     this._graphdbLibrary = library;
     this._graphdbOwnHooks = hooks;
+    if ('options' in settings) {
+      this._checkScope(settings.options);
+    }
   }
 
   /**
@@ -267,7 +285,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open. The time limits are checked here.
    * @throws {ConfigLoadError}, {DeveloperError} `leyyo.graphdb.wrong-config`,
-   * `leyyo.graphdb.invalid-option`.
+   * `leyyo.graphdb.invalid-option`, `leyyo.graphdb.unsupported-scope`.
    */
   protected resolved(): O {
     if (this._graphdbResolved === undefined) {
@@ -279,9 +297,42 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       };
       this.checkLimitOption('queryTimeoutMs', limits.queryTimeoutMs);
       this.checkLimitOption('connectTimeoutMs', limits.connectTimeoutMs);
+      if (!('options' in read)) {
+        // Options in code were checked at attach; a driver may turn the config's values.
+        this._checkScope(options);
+      }
       this._graphdbResolved = options;
     }
     return this._graphdbResolved;
+  }
+
+  /**
+   * Refuses a `connectionScope` the driver does not run.
+   * @throws {DeveloperError} `leyyo.graphdb.unsupported-scope`.
+   */
+  private _checkScope(options: O): void {
+    const scope = this._scopeOf(options);
+    if (this.connectionScopes.includes(scope)) {
+      return;
+    }
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.graphdb.unsupported-scope',
+      `${driver} (${this.name}) does not run with the connection scope ${scope}`,
+      {
+        database: this.name,
+        driver,
+        scope,
+        scopes: [...this.connectionScopes],
+        hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
+        fix: `Leave connectionScope out of the options of ${driver} (process), or use a driver that runs per request.`,
+      },
+    );
+  }
+
+  /** The `connectionScope` of the options; `process` without it. */
+  private _scopeOf(options: O): GraphdbConnectionScope {
+    return (options as GraphdbOpenOptions).connectionScope ?? 'process';
   }
 
   /**
@@ -349,7 +400,10 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
-   * The client of the driver's library, for what Leyyo does not offer.
+   * The client of the driver's library, for what Leyyo does not offer. With `connectionScope`
+   * `process` it is one object for the process; with `request` it may be the client of the
+   * current request only: read it where it is used, never keep it in a field or across requests
+   * (Workers refuse a socket of another request).
    * @throws {DeveloperError} `leyyo.graphdb.not-open` before `connect`.
    */
   get native(): N {
@@ -378,6 +432,25 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     }
     this._native = next;
     return true;
+  }
+
+  /**
+   * How long the client of the connection lives: `process` (default), one client opened once and
+   * shared by every call until shutdown, so `native` is the same object for every call; `request`,
+   * one client per request (an edge driver), so `native` belongs to the request that reads it and
+   * is never kept beyond it. Read from the options, so after the config is loaded for a config
+   * source.
+   */
+  get connectionScope(): GraphdbConnectionScope {
+    return this._scopeOf(this.resolved());
+  }
+
+  /**
+   * The connection scopes the driver runs: `process` only; a driver that opens a client per
+   * request adds `request`. Asked while the connection is built, so a getter, never a field.
+   */
+  protected get connectionScopes(): readonly GraphdbConnectionScope[] {
+    return PROCESS_SCOPE;
   }
 
   /** Whether the connection is open. */
