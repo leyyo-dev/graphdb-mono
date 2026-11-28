@@ -136,7 +136,7 @@ MERGE (b:Brand {id: 'velo'}) SET b.name = 'Velo; bikes' /* ; */;
   });
 });
 
-// The server test runs when GRAPHDB_NEO4J_URL is set (my-neo4j, neo4j://127.0.0.1:7687).
+// The server test runs when GRAPHDB_NEO4J_URL is set (ly-neo4j, neo4j://127.0.0.1:37687).
 const neo4j = testTool.envOf('GRAPHDB_NEO4J');
 
 describe.skipIf(neo4j['url'] === undefined)('Neo4j', () => {

@@ -68,7 +68,7 @@ describe.skipIf(url === undefined)('Gremlin server', () => {
       },
       wrong: 'g.V(.count()',
       hasConstraints: true,
-      // TinkerGraph (my-gremlin) has no transactions: transaction refuses with a developer error.
+      // TinkerGraph (ly-gremlin) has no transactions: transaction refuses with a developer error.
       transaction: false,
     },
     gaps: {
@@ -104,7 +104,7 @@ describe.skipIf(url === undefined)('Gremlin server', () => {
   });
 });
 
-// A graph with transactions: GRAPHDB_GREMLIN_TX_URL (my-gremlin-tx, TinkerTransactionGraph).
+// A graph with transactions: GRAPHDB_GREMLIN_TX_URL (ly-gremlin-tx, TinkerTransactionGraph).
 const txEnv = testTool.envOf('GRAPHDB_GREMLIN_TX');
 const txServer = { ...txEnv, url: txEnv['url'] ?? '' };
 
