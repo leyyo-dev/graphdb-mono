@@ -35,7 +35,7 @@ export interface GraphdbSetupLeyyo<D extends GraphdbBase> {
   /**
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `graphs`; the package opens and closes it.
-   * @throws {DeveloperError} `leyyo.graphdb.missing-options`, `leyyo.graphdb.no-config`,
+   * @throws {DeveloperError} `leyyo.graphdb.missing-options`, `leyyo.core.config.no-config`,
    * `leyyo.core.setup.attached`.
    */
   build(): D;
@@ -144,7 +144,7 @@ export class GraphdbSetup<
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.graphdb.missing-options` without
-   * `.configure(...)`, `leyyo.graphdb.no-config`, `leyyo.core.setup.attached`,
+   * `.configure(...)`, `leyyo.core.config.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.graphdb.duplicate-name` and the checks of the connection.
    */
   attach(): D {
