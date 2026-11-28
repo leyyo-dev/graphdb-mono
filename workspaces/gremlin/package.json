@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-gremlin",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "The Gremlin driver of the Leyyo graph base, on gremlin (JanusGraph, TinkerPop, Cosmos DB, Neptune)",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "database",
     "gremlin",
     "tinkerpop",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

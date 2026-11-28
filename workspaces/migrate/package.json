@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-migrate",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "Migrations and seeds of the graph databases of @leyyo/graphdb: steps in code, files in each database's language, history and lease in records",
   "keywords": [
     "leyyo",
@@ -9,6 +9,7 @@
     "database",
     "migration",
     "seed",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

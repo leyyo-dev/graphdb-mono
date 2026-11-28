@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/graphdb",
-  "version": "2.0.28",
+  "version": "2.0.29",
   "description": "The graph database base of the Leyyo platform for Node.js: named connections, one execute in the database's own language, one set of errors and the shared driver tests",
   "keywords": [
     "leyyo",
     "graph",
     "graphdb",
     "database",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"
