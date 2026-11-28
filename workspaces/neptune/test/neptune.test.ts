@@ -14,7 +14,7 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';
 import type { TestHttpServer } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';

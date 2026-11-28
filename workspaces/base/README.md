@@ -294,7 +294,7 @@ Without a provider a request fails with the `DeveloperError` `leyyo.graphdb.http
 `fetch`.
 
 `@leyyo/graphdb/testing` has `GraphdbMemory` (for tests of code that uses a graph database),
-and `graphSuite` (of `@leyyo/graphdb/testing/suite`), the tests every driver passes (the memory graph passes them too). A driver's
+and `graphSuite` (of `@leyyo/graphdb-testing`), the tests every driver passes (the memory graph passes them too). A driver's
 tests read their server from its keys with `testTool.envOf('GRAPHDB_NEO4J')` of
 `@leyyo/core/testing`, and a fake HTTP server is `vitestKit.httpServer(...)` of `@leyyo/test`.
 

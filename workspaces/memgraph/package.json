@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-memgraph",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "The Memgraph driver of the Leyyo graph base, on the Neo4j driver (Bolt, Cypher)",
   "keywords": [
     "leyyo",
@@ -65,6 +65,7 @@
   "devDependencies": {
     "@leyyo/core": "^2.0.112",
     "@leyyo/graphdb": "*",
-    "@leyyo/graphdb-neo4j": "*"
+    "@leyyo/graphdb-neo4j": "*",
+    "@leyyo/graphdb-testing": "*"
   }
 }

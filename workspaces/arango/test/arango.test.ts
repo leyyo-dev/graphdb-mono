@@ -14,7 +14,7 @@ import {
   GraphUnavailableError,
   graphs,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import { ResponseTimeoutError } from 'arangojs/errors';
 import { GraphdbArango } from '@leyyo/graphdb-arango';
 import type { Database } from '@leyyo/graphdb-arango/sdk';

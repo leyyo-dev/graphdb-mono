@@ -23,6 +23,7 @@
   "type": "module",
   "workspaces": [
     "workspaces/base",
+    "workspaces/testing",
     "workspaces/neo4j",
     "workspaces/memgraph",
     "workspaces/dgraph",

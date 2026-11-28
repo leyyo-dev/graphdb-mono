@@ -14,7 +14,7 @@ import {
   type MemoryGraph,
   type MemoryNode,
 } from '@leyyo/graphdb/testing';
-import { graphSuite } from '@leyyo/graphdb/testing/suite';
+import { graphSuite } from '@leyyo/graphdb-testing';
 
 /** The graph of a connection. */
 const graphOf = (db: GraphExecutor): MemoryGraph => (db as GraphdbMemory).native;

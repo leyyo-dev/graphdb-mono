@@ -1,5 +1,5 @@
 // A memory graph for tests of code that uses a graph database; the shared tests of graph drivers
-// (they need Vitest) are in `@leyyo/graphdb/testing/suite`.
+// (they need Vitest) are in `@leyyo/graphdb-testing`.
 export {
   MemoryGraph,
   GraphdbMemory,

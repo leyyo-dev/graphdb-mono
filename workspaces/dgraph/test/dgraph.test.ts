@@ -13,7 +13,7 @@ import {
   graphs,
   type GraphExecutor,
 } from '@leyyo/graphdb';
-import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb/testing/suite';
+import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import { GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
 import { dgraph } from '@leyyo/graphdb-dgraph/sdk';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';
