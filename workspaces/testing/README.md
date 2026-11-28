@@ -47,6 +47,8 @@ npm install --save-dev vitest @leyyo/graphdb-testing
 
 ```ts
 import { graphSuite } from '@leyyo/graphdb-testing';
+
+graphSuite(2, { attach, dialect });
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
@@ -55,4 +57,10 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/graphdb/testing`.
 
 ## Exports
 
-- `graphSuite`
+- `graphSuite`: the behaviour every graph driver must have; it works in a scope of its own, removes it and closes the connection at the end.
+
+Types:
+
+- `GraphSuiteTarget`: what the suite runs on.
+- `GraphSuiteDialect`: how the suite works on the database, in its own language; every record of a run belongs to its scope.
+- `GraphSuiteRow`: a record of the suite: a numeric id and a name.
