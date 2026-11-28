@@ -115,6 +115,27 @@ named other than `main` reads its own key, `GRAPHDB_{DRIVER}_{NAME}_EAGER`
 (`GRAPHDB_NEO4J_SOCIAL_EAGER`). `connection.$leyyo.isEager()` tells what was decided, once the
 config is loaded.
 
+### Connection scope
+
+`connectionScope` of `GraphdbOpenOptions` (`GraphdbConnectionScope`), which the options of every
+driver and of the memory graph extend, says how long the client lives: `process` (the default) opens
+it once (at bootstrap when a connection is eager, else on its first call) and shares it with every
+call until shutdown, so `native` is one object for the process. `request` is for runtimes that
+forbid reusing a socket across requests (Cloudflare Workers): one client per request, so `native`
+belongs to the request that reads it and is never kept in a field or across requests.
+`connection.connectionScope` tells the scope, once the config is loaded for a connection that reads
+its config.
+
+- It is given in code only (`.configure({ connectionScope })`): no driver config reads it, since it
+  follows the runtime, not the deployment.
+- Every driver runs `process` only today (Neo4j, Memgraph, ArangoDB, ArcadeDB, Dgraph, Gremlin,
+  Neptune and the memory graph). `request` on one is the developer error
+  `leyyo.graphdb.unsupported-scope`, never ignored: at `.attach()` for options in code, or at start
+  when a driver turns the values of its config into options that ask for it. A driver that runs per
+  request adds `request` to its `connectionScopes`.
+- The scope does not change when a connection opens: a `process` connection is still left for its
+  first call unless it is eager.
+
 ## Transactions
 
 ```ts
@@ -233,7 +254,7 @@ Every driver is `Graphdb{Driver}` and extends `GraphdbBase`; its setup takes one
 optional `.native(...)` with the library's own options, and `.attach()`. The name is `main` without
 one; another name reads `GRAPHDB_{DRIVER}_{NAME}_*`. The server's options are the same for every
 driver (`GraphdbServerOptions`: `url`, `database`, `user`, `password`, `pool`, `connectTimeoutMs`,
-`eager` (from `GraphdbOpenOptions`), `queryTimeoutMs`; 5 minutes by default, `0` turns it off, and it bounds opening the connection
+`eager` and `connectionScope` (from `GraphdbOpenOptions`), `queryTimeoutMs`; 5 minutes by default, `0` turns it off, and it bounds opening the connection
 too), and a driver's config extends `GraphdbServerConfig` (`GRAPHDB_{DRIVER}_URL`, ...). A time
 limit is a whole number of milliseconds from `0` to 2147483647; another value (a negative, a
 fraction, `NaN`) is refused with the DeveloperError `leyyo.graphdb.invalid-option` when the options
@@ -280,9 +301,10 @@ graph.traverse(ada.id, { maxDepth: 3 }); // nearest first, each node once
 graph.shortestPath(ada.id, bob.id); // the nodes of the path, or undefined
 ```
 
-Its options (`GraphdbMemoryOptions`, the same as `GraphdbOpenOptions`) say only when it opens:
-`{}` opens it at bootstrap, `{ eager: false }` leaves it for its first call (a `ping`, ...), and
-`.native` before then throws `leyyo.graphdb.not-open`.
+Its options (`GraphdbMemoryOptions`, the same as `GraphdbOpenOptions`) say only when it opens and
+its connection scope (`process` only, see "Connection scope"): `{}` opens it at bootstrap,
+`{ eager: false }` leaves it for its first call (a `ping`, ...), and `.native` before then throws
+`leyyo.graphdb.not-open`.
 
 What the memory graph covers: nodes with labels and properties, edges with a type and properties
 (add, find, update, remove; removing a node removes its edges), unique constraints of a label and
@@ -335,11 +357,15 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                |
 | `leyyo.graphdb.no-transactions`       | This database runs no transactions                                                  |
 | `leyyo.graphdb.transaction-ended`     | A query ran after its transaction ended                                             |
+| `leyyo.graphdb.unsupported-scope`     | ${driver} (${this.name}) does not run with the connection scope ${scope}            |
 | `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a graph setup                                    |
 | `leyyo.graphdb.wrong-class`           | The graph connection of this name is of another class                               |
 
 ## Literals
 
-The package defines no literals.
+| Type                                              | List                          | Values               |
+| ------------------------------------------------- | ----------------------------- | -------------------- |
+| `GraphdbConnectionScope`                          | `GraphdbConnectionScopeItems` | `process`, `request` |
+| `MemoryDirection` (from `@leyyo/graphdb/testing`) | `MemoryDirectionItems`        | `out`, `in`, `both`  |
 
 <!-- lists:end -->

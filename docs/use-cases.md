@@ -362,8 +362,17 @@ GraphdbArango.create('reports').configure(GRAPHDB_ARANGO_CONFIG).attach(); // GR
   unreachable server shows there, not at start. `GRAPHDB_EAGER=true` brings the start-time check
   back without a code change.
 - Migrations and seeds at start open only the connections they have steps for.
+- `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
+  client per request on an edge runtime comes later without changing the API; the open on the
+  first call stays as it is.
 
 **graphdb-u168** graphdb-t164, graphdb-t165, graphdb-t166, graphdb-t167
+
+**graphdb-d171** graphdb-t169 — `connectionScope: 'request'` on a driver that runs `process` only:
+refused at attach, or at start when the options come from a config, never ignored.
+
+**graphdb-e172** graphdb-t170 — A driver that lists `request` in its `connectionScopes` runs per
+request, and a connection of that scope still opens on its first call.
 
 ## At parity with NestJS
 
