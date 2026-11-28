@@ -79,6 +79,13 @@ gremlin) and made no client; concurrent first calls share one open.
 
 - `GraphHost` reads and checks the config of every attached connection at bootstrap, opened or
   not: a missing or wrong key (or a wrong option, `leyyo.graphdb.invalid-option`) stops the start.
+- A config reference the driver cannot read is a developer error with core's keys, the same in every
+  area: `leyyo.core.config.no-config` when the setup is built (`.attach()`, or the start for a setup
+  that is not attached) and the driver has no config, so it takes options only, or its config is not
+  a `@Config` class (for a name other than `main`); `leyyo.core.config.wrong-config` when the
+  options are read at start and the reference names another driver's config. Both carry `area`
+  (`graphdb`) and `name` (the connection) in their params; `wrong-config` adds `expected` and
+  `actual`, the two config classes.
 - A wrong secret or a server that is down shows on the first call, which fails with the error of
   the open (`GraphUnavailableError` for a server it cannot reach); a required connection tries to
   open again on its next call, an optional one is marked down and opened again in the background
@@ -135,6 +142,11 @@ its config.
   request adds `request` to its `connectionScopes`.
 - The scope does not change when a connection opens: a `process` connection is still left for its
   first call unless it is eager.
+- A connection of the `request` scope never opens at start, also on a driver that opens at start by
+  default: `eager: true` in its options, or `GRAPHDB_{DRIVER}_EAGER` in its driver's config, is the
+  developer error `leyyo.graphdb.eager-request`, at `.attach()` for options in code or at start for
+  a config, and `GRAPHDB_EAGER=true` fails the start with it too while such a connection is
+  attached.
 
 ## Transactions
 
@@ -344,22 +356,23 @@ The error classes the package defines.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                                             |
-| ------------------------------------- | ----------------------------------------------------------------------------------- |
-| `leyyo.core.setup.attached`           | This graph setup is already attached; create a new one                              |
-| `leyyo.graphdb.duplicate-name`        | A graph connection of this name is already attached                                 |
-| `leyyo.graphdb.http.missing-provider` | The graph database speaks HTTP, but no provider of the http-client area is attached |
-| `leyyo.graphdb.invalid-record-key`    | A record key is plain text: letters, digits and `:._-`, at most 200 characters      |
-| `leyyo.graphdb.invalid-name`          | A graph connection name is kebab-case                                               |
-| `leyyo.graphdb.no-compare-and-set`    | The database cannot write a record atomically (Gremlin without transactions)        |
-| `leyyo.graphdb.missing-options`       | A graph setup needs .configure(...) before .attach()                                |
-| `leyyo.graphdb.not-found`             | No graph connection of this name                                                    |
-| `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                |
-| `leyyo.graphdb.no-transactions`       | This database runs no transactions                                                  |
-| `leyyo.graphdb.transaction-ended`     | A query ran after its transaction ended                                             |
-| `leyyo.graphdb.unsupported-scope`     | ${driver} (${this.name}) does not run with the connection scope ${scope}            |
-| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a graph setup                                    |
-| `leyyo.graphdb.wrong-class`           | The graph connection of this name is of another class                               |
+| Code                                  | Message                                                                                 |
+| ------------------------------------- | --------------------------------------------------------------------------------------- |
+| `leyyo.core.setup.attached`           | This graph setup is already attached; create a new one                                  |
+| `leyyo.graphdb.duplicate-name`        | A graph connection of this name is already attached                                     |
+| `leyyo.graphdb.eager-request`         | ${driver} (${this.name}) opens a client per request and cannot open at start (${given}) |
+| `leyyo.graphdb.http.missing-provider` | The graph database speaks HTTP, but no provider of the http-client area is attached     |
+| `leyyo.graphdb.invalid-record-key`    | A record key is plain text: letters, digits and `:._-`, at most 200 characters          |
+| `leyyo.graphdb.invalid-name`          | A graph connection name is kebab-case                                                   |
+| `leyyo.graphdb.no-compare-and-set`    | The database cannot write a record atomically (Gremlin without transactions)            |
+| `leyyo.graphdb.missing-options`       | A graph setup needs .configure(...) before .attach()                                    |
+| `leyyo.graphdb.not-found`             | No graph connection of this name                                                        |
+| `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                    |
+| `leyyo.graphdb.no-transactions`       | This database runs no transactions                                                      |
+| `leyyo.graphdb.transaction-ended`     | A query ran after its transaction ended                                                 |
+| `leyyo.graphdb.unsupported-scope`     | ${driver} (${this.name}) does not run with the connection scope ${scope}                |
+| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a graph setup                                        |
+| `leyyo.graphdb.wrong-class`           | The graph connection of this name is of another class                                   |
 
 ## Literals
 
