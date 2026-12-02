@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-dgraph",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "The Dgraph driver of the Leyyo graph base, on dgraph-js (gRPC, DQL)",
   "keywords": [
     "leyyo",
@@ -63,11 +63,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.112",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/graphdb": "^2.0.23"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.112",
+    "@leyyo/core": "^2.0.141",
     "@leyyo/graphdb": "*",
     "@leyyo/graphdb-testing": "*"
   },
