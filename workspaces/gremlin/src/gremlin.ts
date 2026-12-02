@@ -1,12 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  closing,
-  DeveloperError,
-  type HookSet,
-  logger,
-  networkErrors,
-  transportPolicy,
-} from '@leyyo/core';
+import { closing, DeveloperError, type HookSet, logger, networkErrors } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -184,13 +177,9 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
    */
   private _checkTransport(options: GraphdbGremlinOptions): void {
     const isTls = /^wss:/i.test(options.url);
-    transportPolicy.check({
-      kind: 'gremlin',
-      name: this.name,
-      address: options.url,
+    this.checkTransport(options, {
       tls: !isTls ? 'none' : this._library.rejectUnauthorized === false ? 'unverified' : 'verified',
       hasCredentials: options.user !== undefined || this._library.authenticator !== undefined,
-      insecure: options.insecure,
       setting: 'GRAPHDB_GREMLIN_URL (wss://), or GRAPHDB_GREMLIN_INSECURE_REASON',
     });
   }

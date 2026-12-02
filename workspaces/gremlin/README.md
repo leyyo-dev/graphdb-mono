@@ -137,9 +137,9 @@ the client gave up on.
 | `GRAPHDB_GREMLIN_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_GREMLIN_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_GREMLIN_EAGER`                | boolean \| undefined | (optional) |        |         |
+| `GRAPHDB_GREMLIN_INSECURE_REASON`      | text \| undefined    | (optional) |        |         |
 | `GRAPHDB_GREMLIN_TRAVERSAL_SOURCE`     | text \| undefined    | (optional) |        |         |
 | `GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS`   | integer              | `60000`    |        |         |
-| `GRAPHDB_GREMLIN_INSECURE_REASON`      | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

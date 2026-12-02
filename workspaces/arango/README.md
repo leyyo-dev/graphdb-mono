@@ -56,7 +56,7 @@ import { GRAPHDB_ARANGO_CONFIG, GraphdbArango } from '@leyyo/graphdb-arango';
 
 GraphdbArango.configure(GRAPHDB_ARANGO_CONFIG); // GRAPHDB_ARANGO_*
 const social = GraphdbArango.create('social')
-  .configure({ url: 'http://db:8529', database: 'social', user, password, pool: { max: 20 } })
+  .configure({ url: 'https://db:8529', database: 'social', user, password, pool: { max: 20 } })
   .native({ loadBalancingStrategy: 'ROUND_ROBIN' }) // arangojs's own config
   .attach();
 
@@ -84,6 +84,18 @@ query (`TO_STRING(doc.big)`).
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** off loopback the `url` must be `https://` with the server's
+certificate verified, in every environment, through the transport policy of `@leyyo/core`
+(`transportPolicy`); before, `http://` sent the user and the password in plain text. `http://`
+and `.native({ agentOptions: { connect: { rejectUnauthorized: false } } })` off loopback are
+refused at attach (or when the config is read) with `leyyo.core.transport.refused` (graphdb-t184, graphdb-t185). On
+loopback nothing changes. A server signed by a private CA:
+`.native({ agentOptions: { connect: { ca } } })`. Only when something else protects the path (a service mesh doing mTLS, a closed
+network), give the connection an exception with its reason, `insecure: { reason: 'mTLS by the
+mesh' }` in the options or `GRAPHDB_ARANGO_INSECURE_REASON`. The reason is required in `staging` and
+`production`; every exception is warned about once and listed in the health output
+(`transport-exceptions`).
+
 ## Environment variables
 
 | Key                                   | Type                 | Default    | Secret | Aliases |
@@ -97,6 +109,7 @@ query (`TO_STRING(doc.big)`).
 | `GRAPHDB_ARANGO_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_ARANGO_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_ARANGO_EAGER`                | boolean \| undefined | (optional) |        |         |
+| `GRAPHDB_ARANGO_INSECURE_REASON`      | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

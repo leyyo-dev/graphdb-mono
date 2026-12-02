@@ -89,6 +89,20 @@ no longer answers. Memgraph works the same way.
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** a connection off loopback goes with TLS and the server's
+certificate verified, in every environment, through the transport policy of `@leyyo/core`
+(`transportPolicy`). A plain scheme (`neo4j://`, `bolt://`) off loopback gets `encrypted: true`
+(the system's CAs) unless `.native(...)` sets `encrypted`; before, it went in plain text.
+`neo4j+s://` and `bolt+s://` go as they are. `encrypted: false`, the `+ssc` schemes and
+`trust: 'TRUST_ALL_CERTIFICATES'` off loopback are refused at attach (or when the config is read)
+with `leyyo.core.transport.refused` (graphdb-t180..t182). On loopback nothing changes. A server signed by a
+private CA: `.native({ trust: 'TRUST_CUSTOM_CA_SIGNED_CERTIFICATES', trustedCertificates:
+['/etc/ssl/certs/db-ca.pem'] })`. Only when something else protects the path (a service mesh doing mTLS, a closed
+network), give the connection an exception with its reason, `insecure: { reason: 'mTLS by the
+mesh' }` in the options or `GRAPHDB_NEO4J_INSECURE_REASON`. The reason is required in `staging` and
+`production`; every exception is warned about once and listed in the health output
+(`transport-exceptions`).
+
 ## Environment variables
 
 | Key                                  | Type                 | Default    | Secret | Aliases |
@@ -102,6 +116,7 @@ no longer answers. Memgraph works the same way.
 | `GRAPHDB_NEO4J_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_NEO4J_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_NEO4J_EAGER`                | boolean \| undefined | (optional) |        |         |
+| `GRAPHDB_NEO4J_INSECURE_REASON`      | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

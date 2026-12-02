@@ -279,6 +279,13 @@ Gremlin `evaluationTimeout`, Dgraph's gRPC deadline), the client waits that long
 left running after the client gave up. An ok answer of `graphHttp` that is no JSON object (a page
 of a proxy) fails like a failed answer (`GraphDatabaseError`), never as no rows.
 
+Every driver reports its connection to the transport policy of `@leyyo/core` (`transportPolicy`,
+common-1660) through `checkTransport(options, { tls, hasCredentials, setting })`, with options in
+code at attach and with a config in `toOptions`: off loopback a connection goes with TLS and the
+certificate verified, unless it has `insecure: { reason }` (`GraphdbServerOptions.insecure`,
+`GRAPHDB_{DRIVER}_INSECURE_REASON` of `GraphdbServerConfig`). Each driver's README says what that
+means for its schemes and options.
+
 What drivers share lives in the base: `warnOverridden(native, leyyo)` and `warnPoolUnused(options)`
 of `GraphdbBase` log the settings a driver takes over from `.native(...)` or does not use, and
 `graphHttp.post(...)` sends the JSON requests of a driver whose client speaks HTTP itself

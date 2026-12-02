@@ -1,4 +1,10 @@
-import { Config, Field, Sealed } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 import type { GraphdbOpenOptions } from '@leyyo/graphdb';
 import type { NeptuneCredentialProvider } from '../client.ts';
@@ -19,6 +25,12 @@ export interface GraphdbNeptuneConf extends AwsCredentialsOptions, GraphdbOpenOp
   readonly queryTimeoutMs?: number | undefined;
   /** Signs every request with SigV4; the cluster has IAM authentication on. */
   readonly isIam?: boolean | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the `url`
+   * must be `https://` unless the connection has `insecure: { reason }`. The reason is required in
+   * `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /** The options of a Neptune connection: those of the config, and a credential provider. */
@@ -54,4 +66,6 @@ export class GraphdbNeptuneConfig
    * call). `GRAPHDB_EAGER` wins over it.
    */
   @Field('boolean | undefined') eager: boolean | undefined;
+  /** `GRAPHDB_NEPTUNE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

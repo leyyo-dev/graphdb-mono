@@ -113,7 +113,33 @@ export class GraphdbNeptune extends GraphdbBase<
     super('neptune', name, settings, undefined, hooks);
     if ('options' in settings) {
       this._checkRegion(settings.options);
+      // Options given in code are checked at attach; a config section when it is read.
+      this._checkTransport(settings.options);
     }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: GraphdbNeptuneConf): GraphdbNeptuneOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * `url` must be `https://` (or `wss://`) with the certificate verified, unless the connection has
+   * an exception (`insecure`). SigV4 keeps the secret key, but the queries and their answers would
+   * go plain.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: GraphdbNeptuneConf): void {
+    this.checkTransport(options, {
+      tls: /^(https|wss):/i.test(options.url) ? 'verified' : 'none',
+      hasCredentials: options.isIam === true,
+      setting: 'GRAPHDB_NEPTUNE_URL (https://), or GRAPHDB_NEPTUNE_INSECURE_REASON',
+    });
   }
 
   protected async open(): Promise<NeptuneClient> {

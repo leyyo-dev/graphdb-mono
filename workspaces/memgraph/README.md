@@ -64,6 +64,17 @@ errors, which it tells apart by their messages.
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** as `@leyyo/graphdb-neo4j`, a connection off loopback goes
+with TLS and the server's certificate verified, reported as `memgraph`: `bolt://` off loopback
+gets `encrypted: true` unless `.native(...)` sets `encrypted`, and a Memgraph started without
+`--bolt-cert-file` then fails the connect. `encrypted: false`, `bolt+ssc://` and
+`trust: 'TRUST_ALL_CERTIFICATES'` off loopback are refused with `leyyo.core.transport.refused`
+(graphdb-t183). On loopback nothing changes. Only when something else protects the path (a service mesh doing mTLS, a closed
+network), give the connection an exception with its reason, `insecure: { reason: 'mTLS by the
+mesh' }` in the options or `GRAPHDB_MEMGRAPH_INSECURE_REASON`. The reason is required in `staging` and
+`production`; every exception is warned about once and listed in the health output
+(`transport-exceptions`).
+
 ## Environment variables
 
 | Key                                     | Type                 | Default    | Secret | Aliases |
@@ -77,6 +88,7 @@ errors, which it tells apart by their messages.
 | `GRAPHDB_MEMGRAPH_CONNECT_TIMEOUT_MS`   | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_MEMGRAPH_QUERY_TIMEOUT_MS`     | integer \| undefined | (optional) |        |         |
 | `GRAPHDB_MEMGRAPH_EAGER`                | boolean \| undefined | (optional) |        |         |
+| `GRAPHDB_MEMGRAPH_INSECURE_REASON`      | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

@@ -10,7 +10,10 @@ export const GRAPHDB_DGRAPH_CONFIG = 'leyyo.graphdb.dgraph.GraphdbDgraphConfig';
  * timeout are gRPC's own and not used), and the connection options of dgraph-js.
  */
 export interface GraphdbDgraphOptions extends GraphdbServerOptions {
-  /** `disable` (the default), `require` (TLS, any certificate) or `verify-ca`. */
+  /**
+   * `disable`, `require` (TLS, any certificate: `unverified`, refused off loopback without
+   * `insecure`) or `verify-ca`; when missing, `verify-ca` off loopback and `disable` on loopback.
+   */
   readonly sslmode?: DgraphSslMode | undefined;
   /** An API key of Dgraph Cloud. */
   readonly apiKey?: string | undefined;
@@ -25,7 +28,7 @@ export interface GraphdbDgraphOptions extends GraphdbServerOptions {
  */
 @Config(GRAPHDB_DGRAPH_CONFIG, { prefix: 'GRAPHDB_DGRAPH', onDemand: true })
 export class GraphdbDgraphConfig extends GraphdbServerConfig implements GraphdbDgraphOptions {
-  /** `GRAPHDB_DGRAPH_SSLMODE`: `disable`, `require` or `verify-ca`. */
+  /** `GRAPHDB_DGRAPH_SSLMODE`: `disable`, `require` or `verify-ca`; `verify-ca` off loopback when missing. */
   @Field('leyyo.graphdb.dgraph.DgraphSslMode | undefined') @Sealed() sslmode:
     DgraphSslMode | undefined;
   /** `GRAPHDB_DGRAPH_API_KEY`: an API key of Dgraph Cloud. */

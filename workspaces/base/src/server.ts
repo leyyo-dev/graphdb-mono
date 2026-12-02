@@ -1,3 +1,4 @@
+import type { TransportInsecure } from '@leyyo/core';
 import type { GraphdbOpenOptions } from './base.ts';
 
 /** The pool of connections; the driver's defaults when missing. */
@@ -33,4 +34,10 @@ export interface GraphdbServerOptions extends GraphdbOpenOptions {
    * when missing, `0` turns it off.
    */
   readonly queryTimeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * connection goes with TLS and the certificate verified unless it has `insecure: { reason }`.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }

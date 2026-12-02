@@ -9,6 +9,9 @@ import {
   type HookSet,
   sourceSettings,
   type SourceSettings,
+  transportPolicy,
+  type TransportInsecure,
+  type TransportTls,
 } from '@leyyo/core';
 import { GraphConflictError } from './graph-conflict.error.ts';
 import { GraphConstraintError } from './graph-constraint.error.ts';
@@ -432,6 +435,32 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
         driver: this.tech,
       });
     }
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660), under the
+   * driver's `tech`: off loopback it goes with TLS and the certificate verified unless the options
+   * have `insecure: { reason }` (`<PREFIX>_INSECURE_REASON`). A driver calls it with options given
+   * in code at attach and with a config's in `toOptions`, after its defaults and `.native(...)`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected checkTransport(
+    options: { readonly url: string; readonly insecure?: TransportInsecure | undefined },
+    report: {
+      readonly tls: TransportTls;
+      readonly hasCredentials: boolean;
+      readonly setting: string;
+    },
+  ): void {
+    transportPolicy.check({
+      kind: this.tech,
+      name: this.name,
+      address: options.url,
+      tls: report.tls,
+      hasCredentials: report.hasCredentials,
+      insecure: options.insecure,
+      setting: report.setting,
+    });
   }
 
   /**

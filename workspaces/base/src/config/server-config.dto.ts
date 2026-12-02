@@ -1,4 +1,4 @@
-import { Field, Sealed, Secret } from '@leyyo/core';
+import { Field, Sealed, Secret, TransportInsecureConfig } from '@leyyo/core';
 import type { GraphdbPoolOptions, GraphdbServerOptions } from '../server.ts';
 
 /** The pool part of a driver's config (`<PREFIX>_POOL_MAX`, `_POOL_IDLE_TIMEOUT_MS`). */
@@ -11,7 +11,7 @@ export class GraphdbPoolConfig implements GraphdbPoolOptions {
 
 /**
  * The fields of a graph server's config, `<PREFIX>_URL`, `_DATABASE`, `_USER`, `_PASSWORD`,
- * `_POOL_*`, `_CONNECT_TIMEOUT_MS`, `_QUERY_TIMEOUT_MS`, `_EAGER`. A driver's config class extends it under
+ * `_POOL_*`, `_CONNECT_TIMEOUT_MS`, `_QUERY_TIMEOUT_MS`, `_EAGER`, `_INSECURE_REASON`. A driver's config class extends it under
  * its own `@Config`.
  */
 export class GraphdbServerConfig implements GraphdbServerOptions {
@@ -34,4 +34,9 @@ export class GraphdbServerConfig implements GraphdbServerOptions {
    * call). `GRAPHDB_EAGER` wins over it.
    */
   @Field('boolean | undefined') eager: boolean | undefined;
+  /**
+   * `<PREFIX>_INSECURE_REASON`: the exception from the transport policy of `@leyyo/core`, with its
+   * reason (common-1660).
+   */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

@@ -1,4 +1,4 @@
-import type { HookSet } from '@leyyo/core';
+import { transportPolicy, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -17,6 +17,7 @@ import {
 import type { DgraphClient } from 'dgraph-js';
 import { GraphdbDgraphConfig, type GraphdbDgraphOptions } from './config/dgraph.config.ts';
 import { dgraphLibrary } from './dgraph-library.ts';
+import type { DgraphSslMode } from './dgraph-ssl-mode.ts';
 
 /** The setup of `GraphdbDgraph`: `.configure(...)` and `.attach()`; it takes no `.native(...)`. */
 export class GraphdbDgraphSetup extends GraphdbSetup<GraphdbDgraph, GraphdbDgraphOptions> {}
@@ -90,6 +91,19 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     hooks?: HookSet<GraphdbHook>,
   ) {
     super('dgraph', name, settings, undefined, hooks);
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: GraphdbDgraphOptions): GraphdbDgraphOptions {
+    this._checkTransport(values);
+    return values;
   }
 
   /**
@@ -259,6 +273,33 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
   }
 
   /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes with `sslmode=verify-ca` (the default there), unless it has an exception (`insecure`);
+   * `require` takes any certificate, so it counts as `unverified`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(graph: GraphdbDgraphOptions): void {
+    const mode = this._sslModeOf(graph);
+    this.checkTransport(graph, {
+      tls: mode === 'verify-ca' ? 'verified' : mode === 'require' ? 'unverified' : 'none',
+      hasCredentials:
+        graph.user !== undefined || graph.apiKey !== undefined || graph.bearerToken !== undefined,
+      setting: 'GRAPHDB_DGRAPH_SSLMODE (verify-ca), or GRAPHDB_DGRAPH_INSECURE_REASON',
+    });
+  }
+
+  /**
+   * The TLS mode: the one of the options; when missing, `verify-ca` off loopback and none on
+   * loopback (dgraph-js's `disable`).
+   */
+  private _sslModeOf(graph: GraphdbDgraphOptions): DgraphSslMode | undefined {
+    if (graph.sslmode !== undefined) {
+      return graph.sslmode;
+    }
+    return transportPolicy.isLoopback(graph.url) ? undefined : 'verify-ca';
+  }
+
+  /**
    * The connection string of dgraph-js: the URL of the options with its TLS mode and keys as
    * query parameters, without the credentials.
    */
@@ -271,7 +312,7 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     }
     // The query parameters of dgraph-js's connection string.
     for (const [key, value] of [
-      ['sslmode', graph.sslmode],
+      ['sslmode', this._sslModeOf(graph)],
       ['apikey', graph.apiKey],
       ['bearertoken', graph.bearerToken],
     ] as const) {

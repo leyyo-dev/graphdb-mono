@@ -1,0 +1,82 @@
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { config, transportPolicy } from '@leyyo/core';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { graphs } from '@leyyo/graphdb';
+import { GraphdbNeptune } from '@leyyo/graphdb-neptune';
+import { GRAPHDB_NEPTUNE_CONFIG } from '@leyyo/graphdb-neptune';
+
+afterEach(() => {
+  graphs.$testReset();
+  config.$testReset();
+  transportPolicy.$testReset();
+});
+
+/** Loads a config of `environment` with `env`. */
+function load(environment: string, env: Record<string, string> = {}): void {
+  config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...env })] });
+}
+
+/** The error code of attaching a connection named `name` with `options` and `native`. */
+function refusalOf(options: object, native?: object, name = 'main'): string | undefined {
+  return testTool.codeOf(() => {
+    const setup = GraphdbNeptune.create(name).configure(options as never);
+    (native === undefined ? setup : setup.native(native as never)).attach();
+  });
+}
+
+describe('transport policy (common-1660)', () => {
+  test('[graphdb-t188] off loopback no TLS or an unchecked certificate is refused at attach in production; the defaults go', () => {
+    load('production');
+    for (const [options, native] of [
+      [{ url: 'http://graph.internal:8182' }, undefined],
+      [{ url: 'ws://graph.internal:8182' }, undefined],
+    ] as const) {
+      assert.equal(
+        refusalOf(options, native),
+        'leyyo.core.transport.refused',
+        JSON.stringify(options),
+      );
+      graphs.$testReset();
+    }
+    assert.equal(
+      refusalOf({ url: 'https://graph.internal:8182' }, undefined, 'verified'),
+      undefined,
+    );
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+
+  test('[graphdb-t189] an exception with a reason is accepted in production, from the options or GRAPHDB_NEPTUNE_INSECURE_REASON', () => {
+    load('production', {
+      GRAPHDB_NEPTUNE_URL: 'http://graph.internal:8182',
+      GRAPHDB_NEPTUNE_INSECURE_REASON: 'mTLS by the mesh',
+    });
+    GraphdbNeptune.create().configure(GRAPHDB_NEPTUNE_CONFIG).attach().$leyyo.options();
+    assert.equal(
+      refusalOf(
+        { url: 'http://graph.internal:8182', insecure: { reason: 'a closed network' } },
+        undefined,
+        'other',
+      ),
+      undefined,
+    );
+    testMatch.like(transportPolicy.exceptions(), [
+      { kind: 'neptune', name: 'main', tls: 'none', reason: 'mTLS by the mesh' },
+      { kind: 'neptune', name: 'other', tls: 'none', reason: 'a closed network' },
+    ]);
+    assert.equal(
+      refusalOf(
+        { url: 'http://graph.internal:8182', insecure: { reason: '' } },
+        undefined,
+        'blank',
+      ),
+      'leyyo.core.transport.no-reason',
+    );
+  });
+
+  test('[graphdb-t190] on loopback nothing changes: no TLS setting is refused or listed', () => {
+    load('production');
+    assert.equal(refusalOf({ url: 'http://127.0.0.1:8182' }, undefined, 'loopback'), undefined);
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+});

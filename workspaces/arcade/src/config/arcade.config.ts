@@ -1,4 +1,4 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret, TransportInsecureConfig } from '@leyyo/core';
 import type { GraphdbServerOptions } from '@leyyo/graphdb';
 import type { ArcadeLanguage } from '../arcade-language.ts';
 
@@ -41,4 +41,6 @@ export class GraphdbArcadeConfig implements GraphdbArcadeOptions {
    * call). `GRAPHDB_EAGER` wins over it.
    */
   @Field('boolean | undefined') eager: boolean | undefined;
+  /** `GRAPHDB_ARCADE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

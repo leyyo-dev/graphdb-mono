@@ -104,6 +104,48 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
   ) {
     super('arango', name, settings, library, hooks);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: GraphdbArangoOptions): GraphdbArangoOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * `url` must be `https://` with the certificate verified, unless the connection has an exception
+   * (`insecure`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: GraphdbArangoOptions): void {
+    this.checkTransport(options, {
+      tls: !/^https:/i.test(options.url)
+        ? 'none'
+        : this._isUnverified(this._library.agentOptions)
+          ? 'unverified'
+          : 'verified',
+      hasCredentials: options.user !== undefined || this._library.auth !== undefined,
+      setting: 'GRAPHDB_ARANGO_URL (https://), or GRAPHDB_ARANGO_INSECURE_REASON',
+    });
+  }
+
+  /** Whether undici's agent options of `.native({ agentOptions })` turn the certificate check off. */
+  private _isUnverified(agentOptions: unknown): boolean {
+    const given = agentOptions as
+      | {
+          readonly rejectUnauthorized?: unknown;
+          readonly connect?: { readonly rejectUnauthorized?: unknown };
+        }
+      | undefined;
+    return given?.rejectUnauthorized === false || given?.connect?.rejectUnauthorized === false;
   }
 
   /**

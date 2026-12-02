@@ -98,6 +98,8 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
   ) {
     super('arcade', name, settings, undefined, hooks);
     if ('options' in settings) {
+      // Options given in code are checked at attach; a config section when it is read.
+      this._checkTransport(settings.options);
       const language = settings.options.language ?? 'sql';
       if (!(ArcadeLanguageItems as readonly string[]).includes(language)) {
         throw new DeveloperError(
@@ -112,6 +114,29 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
         );
       }
     }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: GraphdbArcadeOptions): GraphdbArcadeOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * `url` must be `https://` with the certificate verified, unless the connection has an exception
+   * (`insecure`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: GraphdbArcadeOptions): void {
+    this.checkTransport(options, {
+      tls: /^https:/i.test(options.url) ? 'verified' : 'none',
+      hasCredentials: options.user !== undefined,
+      setting: 'GRAPHDB_ARCADE_URL (https://), or GRAPHDB_ARCADE_INSECURE_REASON',
+    });
   }
 
   /** The query of the health check, in the language of the connection. */

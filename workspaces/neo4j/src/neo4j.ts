@@ -1,4 +1,4 @@
-import { closing, type HookSet, logger } from '@leyyo/core';
+import { closing, type HookSet, logger, transportPolicy, type TransportTls } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -138,6 +138,19 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     super(tech, name, settings, library, hooks);
     this._library = library ?? {};
     this._keepsIntegers = this._library.disableLosslessIntegers === false;
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: GraphdbNeo4jOptions): GraphdbNeo4jOptions {
+    this._checkTransport(values);
+    return values;
   }
 
   /**
@@ -516,8 +529,58 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
    * The driver config: `.native(...)` with the options over it. The driver reads integers whole
    * (`_rowOf` turns them); `.native({ disableLosslessIntegers, useBigInt })` still wins.
    */
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes with TLS and the certificate verified (`neo4j+s://`, `bolt+s://`, or a plain scheme with
+   * `encrypted`, the default there), unless it has an exception (`insecure`). `+ssc` schemes and
+   * `trust: 'TRUST_ALL_CERTIFICATES'` take any certificate, so they count as `unverified`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: GraphdbNeo4jOptions): void {
+    const prefix = `GRAPHDB_${this.tech.toUpperCase()}`;
+    this.checkTransport(options, {
+      tls: this._tlsOf(options.url, this._library),
+      hasCredentials: options.user !== undefined,
+      setting: `${prefix}_URL (neo4j+s:// or bolt+s://), the encrypted and trust of .native(...), or ${prefix}_INSECURE_REASON`,
+    });
+  }
+
+  /** How a connection to `url` with the config `own` is protected, as the driver will open it. */
+  private _tlsOf(url: string, own: Config): TransportTls {
+    if (/^[a-z0-9]+\+s:/i.test(url)) {
+      return 'verified';
+    }
+    if (/^[a-z0-9]+\+ssc:/i.test(url)) {
+      return 'unverified';
+    }
+    if (!this._isEncrypted(url, own)) {
+      return 'none';
+    }
+    return own.trust === 'TRUST_ALL_CERTIFICATES' ? 'unverified' : 'verified';
+  }
+
+  /**
+   * Whether a plain scheme (`neo4j://`, `bolt://`) goes encrypted: `encrypted` of `.native(...)`;
+   * when missing, on off loopback and off on loopback.
+   */
+  private _isEncrypted(url: string, own: Config): boolean {
+    if (own.encrypted !== undefined) {
+      return own.encrypted === true || own.encrypted === 'ENCRYPTION_ON';
+    }
+    return !transportPolicy.isLoopback(url);
+  }
+
   private _configOf(options: GraphdbServerOptions, own: Config, isFirst = true): Config {
+    // A plain scheme off loopback goes encrypted with the system's CAs by default (common-1660); a
+    // `+s` or `+ssc` scheme takes no `encrypted` (neo4j-driver refuses both).
+    const encrypted: { readonly encrypted?: boolean } =
+      own.encrypted === undefined &&
+      !/^[a-z0-9]+\+(s|ssc):/i.test(options.url) &&
+      this._isEncrypted(options.url, own)
+        ? { encrypted: true }
+        : {};
     const leyyo: Config = {
+      ...encrypted,
       ...(options.pool?.max === undefined ? {} : { maxConnectionPoolSize: options.pool.max }),
       ...(options.connectTimeoutMs === undefined
         ? {}

@@ -64,7 +64,7 @@ import { GRAPHDB_ARCADE_CONFIG, GraphdbArcade } from '@leyyo/graphdb-arcade';
 GraphdbArcade.configure(GRAPHDB_ARCADE_CONFIG); // GRAPHDB_ARCADE_*
 const kg = GraphdbArcade.create('kg')
   // language: the language of execute; `sql` by default
-  .configure({ url: 'http://db:2480', database: 'kg', user, password, language: 'cypher' })
+  .configure({ url: 'https://db:2480', database: 'kg', user, password, language: 'cypher' })
   .attach();
 
 await kg.execute('CREATE (:Person {id: $id})', { id: 7 });
@@ -85,6 +85,16 @@ used.
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** off loopback the `url` must be `https://`, in every
+environment, through the transport policy of `@leyyo/core` (`transportPolicy`); before,
+`http://` sent the user and the password in plain text. `http://` off loopback is refused at
+attach (or when the config is read) with `leyyo.core.transport.refused` (graphdb-t186, graphdb-t187). On loopback
+nothing changes. Only when something else protects the path (a service mesh doing mTLS, a closed
+network), give the connection an exception with its reason, `insecure: { reason: 'mTLS by the
+mesh' }` in the options or `GRAPHDB_ARCADE_INSECURE_REASON`. The reason is required in `staging` and
+`production`; every exception is warned about once and listed in the health output
+(`transport-exceptions`).
+
 ## Environment variables
 
 | Key                               | Type                                             | Default    | Secret | Aliases |
@@ -96,6 +106,7 @@ used.
 | `GRAPHDB_ARCADE_QUERY_TIMEOUT_MS` | integer \| undefined                             | (optional) |        |         |
 | `GRAPHDB_ARCADE_LANGUAGE`         | leyyo.graphdb.arcade.ArcadeLanguage \| undefined | (optional) |        |         |
 | `GRAPHDB_ARCADE_EAGER`            | boolean \| undefined                             | (optional) |        |         |
+| `GRAPHDB_ARCADE_INSECURE_REASON`  | text \| undefined                                | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

@@ -97,6 +97,16 @@ HTTPS calls without a login, so there is no user, password, pool or connect time
 
 <!-- lists:start -->
 
+**Behaviour change (2026-12-02, common-1660):** off loopback the `url` must be `https://`, in every
+environment, through the transport policy of `@leyyo/core` (`transportPolicy`); before, its
+scheme was not checked. SigV4 keeps the secret key, but the queries and their answers would go
+plain. `http://` off loopback is refused at attach (or when the config is read) with
+`leyyo.core.transport.refused` (graphdb-t188..t190). On loopback nothing changes. Only when something else protects the path (a service mesh doing mTLS, a closed
+network), give the connection an exception with its reason, `insecure: { reason: 'mTLS by the
+mesh' }` in the options or `GRAPHDB_NEPTUNE_INSECURE_REASON`. The reason is required in `staging` and
+`production`; every exception is warned about once and listed in the health output
+(`transport-exceptions`).
+
 ## Environment variables
 
 | Key                                       | Type                 | Default    | Secret | Aliases      |
@@ -114,6 +124,7 @@ HTTPS calls without a login, so there is no user, password, pool or connect time
 | `GRAPHDB_NEPTUNE_EXTERNAL_ID`             | text \| undefined    | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_WEB_IDENTITY_TOKEN_FILE` | text \| undefined    | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_EAGER`                   | boolean \| undefined | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_INSECURE_REASON`         | text \| undefined    | (optional) |        |              |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
