@@ -1,7 +1,7 @@
 import { createServer, type Socket } from 'node:net';
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
+import { config, transportPolicy } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -16,6 +16,7 @@ import {
 } from '@leyyo/graphdb';
 import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import {
+  GRAPHDB_GREMLIN_CONFIG,
   GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS,
   GraphdbGremlin,
   GraphdbGremlinConfig,
@@ -492,5 +493,60 @@ describe('request timeout', () => {
       .configure({ url: 'ws://127.0.0.1:1/gremlin', requestTimeoutMs: -1 })
       .attach();
     assert.equal(await testTool.rejectionCodeOf(db.connect()), 'leyyo.graphdb.invalid-option');
+  });
+});
+
+describe('transport policy (common-1660)', () => {
+  /** Loads a config of `environment` with `env`, reset after the test. */
+  function load(environment: string, env: Record<string, string> = {}): void {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: environment, ...env })] });
+    onTestFinished(() => {
+      graphs.$testReset();
+      config.$testReset();
+      transportPolicy.$testReset();
+    });
+  }
+
+  test('[graphdb-t174] off loopback ws:// or unverified wss:// is refused at attach in production; wss:// goes', () => {
+    load('production');
+    assert.equal(
+      testTool.codeOf(() =>
+        GraphdbGremlin.create()
+          .configure({ url: 'ws://graph.internal:8182/gremlin', user: 'u', password: 'p' })
+          .attach(),
+      ),
+      'leyyo.core.transport.refused',
+    );
+    assert.equal(
+      testTool.codeOf(() =>
+        GraphdbGremlin.create()
+          .configure({ url: 'wss://graph.internal:8182/gremlin' })
+          .native({ rejectUnauthorized: false })
+          .attach(),
+      ),
+      'leyyo.core.transport.refused',
+    );
+    GraphdbGremlin.create().configure({ url: 'wss://graph.internal:8182/gremlin' }).attach();
+    testMatch.same(transportPolicy.exceptions(), []);
+  });
+
+  test('[graphdb-t175] an exception with a reason is accepted in production, from the options or GRAPHDB_GREMLIN_INSECURE_REASON', () => {
+    load('production', {
+      GRAPHDB_GREMLIN_URL: 'ws://graph.internal:8182/gremlin',
+      GRAPHDB_GREMLIN_INSECURE_REASON: 'mTLS by the mesh',
+    });
+    const db = GraphdbGremlin.create().configure(GRAPHDB_GREMLIN_CONFIG).attach();
+    db.$leyyo.options();
+    testMatch.like(transportPolicy.exceptions(), [
+      { kind: 'gremlin', name: 'main', tls: 'none', reason: 'mTLS by the mesh' },
+    ]);
+    assert.equal(
+      testTool.codeOf(() =>
+        GraphdbGremlin.create('other')
+          .configure({ url: 'ws://graph.internal:8182/gremlin', insecure: { reason: '' } })
+          .attach(),
+      ),
+      'leyyo.core.transport.no-reason',
+    );
   });
 });

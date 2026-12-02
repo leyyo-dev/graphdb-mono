@@ -77,12 +77,18 @@ graphdbMigrations.define({
 - **Statements.** Cypher, AQL and ArcadeDB SQL files are cut at the `;` that ends each statement,
   outside quotes and comments (`//`, `--`, `/* */`); DQL and Gremlin files run as they are. Every
   file has a SHA-256 checksum: a file changed after it ran stops the run.
-- **History and lease.** Two records of `@leyyo/graphdb` (`getRecord`, `setRecordIf`): the history
-  (`leyyo-migrate:history`, a field per step) and the lease (`leyyo-migrate:lease`, its holder and
-  time), written atomically in each database's own way. Another pod waits up to 5 minutes
-  (`MigrateLockTimeoutError`); the lease of a pod that died is taken over once its time is up.
+- **History.** A record of `@leyyo/graphdb` (`getRecord`, `setRecordIf`), `leyyo-migrate:history`
+  with a field per step, written atomically in each database's own way.
+- **One pod.** `migrateLock` of `@leyyo/migrate` holds the run: the lock `migrate:<tech>/<name>`
+  in the lock store the application attaches, `locks.use(recordsLockStore({ store: 'main' }))` of
+  `@leyyo/lock-records` or `locks.use(cacheLockStore('main'))` of `@leyyo/lock-cache` on Redis
+  (2026-12-02; a lease record of the graph before, judged by the clocks of the pods). It is judged by the
+  clock of the lock store, renewed every 20 seconds (a lease lasts 60) and freed at the end.
+  Another pod waits up to 5 minutes, then fails with `MigrateLockTimeoutError`; the lock of a pod
+  that died is taken once its lease ends. A lock lost before a step (`MigrateLeaseLostError`)
+  stops the run. A run without a lock store stops with a developer error that names what to attach.
   A history whose compare-and-set fails (another runner wrote it since this one read it: the
-  lease no longer guards the run) stops the run with `MigrateLeaseLostError` (2026-11-26); the
+  lock no longer guards the run) stops the run with `MigrateLeaseLostError` (2026-11-26); the
   step it just ran stays unrecorded and runs again on the next run, so steps are written to
   run again. Before, the failed write was ignored and the next steps ran as if it was recorded.
 - **Gremlin.** A Gremlin Server without transactions (plain TinkerGraph, JanusGraph without them)
@@ -106,3 +112,8 @@ connections and opened the eager ones, and the seeds at the end of bootstrap; bo
 stage. They open only the connections they have steps for: a connection left for its first call
 (`@leyyo/graphdb`, "When a connection opens") that has no migration or seed stays closed and opens
 on its first call later. A connection that cannot open, or a failing step, stops the start.
+
+## Testing
+
+In tests the lock takes the memory store of `@leyyo/lock-testing`: `locks.use(memoryLockStore())`
+before, `locks.$testReset()` after each test.

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-neo4j",
-  "version": "2.0.15",
+  "version": "2.0.16",
   "description": "The Neo4j driver of the Leyyo graph base, on neo4j-driver (Bolt, Cypher)",
   "keywords": [
     "leyyo",
@@ -63,11 +63,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.141",
+    "@leyyo/core": "^2.0.144",
     "@leyyo/graphdb": "^2.0.23"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.141",
+    "@leyyo/core": "^2.0.144",
     "@leyyo/graphdb": "*",
     "@leyyo/graphdb-testing": "*"
   },

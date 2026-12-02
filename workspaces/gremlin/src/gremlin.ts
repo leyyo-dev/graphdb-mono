@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { closing, DeveloperError, type HookSet, logger, networkErrors } from '@leyyo/core';
+import {
+  closing,
+  DeveloperError,
+  type HookSet,
+  logger,
+  networkErrors,
+  transportPolicy,
+} from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -125,7 +132,7 @@ const log = logger.named('leyyo.graphdb.GraphdbGremlin');
 /**
  * A database behind a Gremlin Server (JanusGraph, TinkerGraph, Cosmos DB, Neptune) through
  * gremlin: `GraphdbGremlin.create().configure(GRAPHDB_GREMLIN_CONFIG).attach()` reads
- * `GRAPHDB_GREMLIN_*`, `.configure({ url: 'ws://db:8182/gremlin' })` takes the options.
+ * `GRAPHDB_GREMLIN_*`, `.configure({ url: 'wss://db:8182/gremlin' })` takes the options.
  * `execute` submits a Gremlin script with its parameters as bindings; the rows are the items of
  * the result set, as gremlin gives them (a `Map` for `valueMap()` and `project()`). The client
  * has one WebSocket connection, so `pool` and `connectTimeoutMs` are not used. A `transaction`
@@ -154,6 +161,38 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
   ) {
     super('gremlin', name, settings, library, hooks);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: GraphdbGremlinOptions): GraphdbGremlinOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes over `wss://` with the certificate verified (the plain-text SASL authenticator sends the
+   * password as it is), unless it has an exception (`insecure`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: GraphdbGremlinOptions): void {
+    const isTls = /^wss:/i.test(options.url);
+    transportPolicy.check({
+      kind: 'gremlin',
+      name: this.name,
+      address: options.url,
+      tls: !isTls ? 'none' : this._library.rejectUnauthorized === false ? 'unverified' : 'verified',
+      hasCredentials: options.user !== undefined || this._library.authenticator !== undefined,
+      insecure: options.insecure,
+      setting: 'GRAPHDB_GREMLIN_URL (wss://), or GRAPHDB_GREMLIN_INSECURE_REASON',
+    });
   }
 
   /**

@@ -298,7 +298,7 @@ database's own way (a unique constraint and the node's write lock in Cypher, a s
 update in AQL, an upsert block in Dgraph, `UPDATE ... WHERE` in ArcadeDB, a transaction in Gremlin).
 
 **What it brings.** One lock for seven databases, tested by one shared suite against their servers;
-the lease of `@leyyo/graphdb-migrate` is built on it. A Gremlin Server without transactions refuses
+the history of `@leyyo/graphdb-migrate` is written with it. A Gremlin Server without transactions refuses
 it plainly (`leyyo.graphdb.no-compare-and-set`) instead of pretending.
 
 **graphdb-u19**
@@ -312,16 +312,16 @@ demo data in the test environment, shipped with the code and run once.
 Dgraph or Gremlin.
 
 **What Leyyo offers.** `graphdbMigrations.define(...)` and files in the database's own language
-(`.cypher`, `.aql`, ArcadeDB `.sql`, `.dql`, `.gremlin`, checksummed), the history and the lease in
-records, `leyyo migrate graphdb --neo4j`, `GRAPHDB_MIGRATE_ON_START` (`leyyo start --migrate`).
+(`.cypher`, `.aql`, ArcadeDB `.sql`, `.dql`, `.gremlin`, checksummed), the history in a record, the lock
+on `@leyyo/lock` (`migrateLock`), `leyyo migrate graphdb --neo4j`, `GRAPHDB_MIGRATE_ON_START` (`leyyo start --migrate`).
 At start they open only the connections they have steps for.
 
 **What it brings.** The rules of the SQL, document and wide column migrations, one engine
 (`@leyyo/migrate`); constraints and indexes shipped with the code on seven databases.
 
 **Why it is shaped this way.** Files in each database's own language (the user, 2026-11-20): a
-common format would be a language of its own. The lease needed an atomic write the base did not
-have, so every driver got one in its own language.
+common format would be a language of its own. The history (and the lease it had until 2026-12-02) needed an
+atomic write the base did not have, so every driver got one in its own language.
 
 **graphdb-u20**
 

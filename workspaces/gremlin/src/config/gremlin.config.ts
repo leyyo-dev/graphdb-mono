@@ -1,11 +1,17 @@
-import { Config, Field, Sealed } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { GraphdbServerConfig, type GraphdbServerOptions } from '@leyyo/graphdb';
 
 /** The FQN of `GraphdbGremlinConfig`, its token in `.configure(...)`. */
 export const GRAPHDB_GREMLIN_CONFIG = 'leyyo.graphdb.gremlin.GraphdbGremlinConfig';
 
 /**
- * The options of a Gremlin Server connection: the server's (`ws://host:8182/gremlin`; one
+ * The options of a Gremlin Server connection: the server's (`wss://host:8182/gremlin`; one
  * WebSocket, so the pool and the connect timeout are not used), and the traversal source.
  */
 export interface GraphdbGremlinOptions extends GraphdbServerOptions {
@@ -17,6 +23,12 @@ export interface GraphdbGremlinOptions extends GraphdbServerOptions {
    * `GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS` (60000) when missing.
    */
   readonly requestTimeoutMs?: number | undefined;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * `url` must be `wss://` with the certificate verified unless the connection has
+   * `insecure: { reason }`. The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -39,4 +51,6 @@ export class GraphdbGremlinConfig extends GraphdbServerConfig implements Graphdb
    * waits without a limit. A tuning field: not sealed.
    */
   @Field('leyyo.core.Integer') requestTimeoutMs = GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS;
+  /** `GRAPHDB_GREMLIN_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) insecure!: TransportInsecureConfig;
 }

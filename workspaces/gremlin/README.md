@@ -65,6 +65,19 @@ const kg = GraphdbGremlin.create('kg')
 await kg.execute("g.V().has('person', 'id', id).values('name')", { id: 7 });
 ```
 
+**Behaviour change (2026-12-02, common-1660):** off loopback the `url` must be `wss://` with the
+server's certificate verified, in every environment, through the transport policy of `@leyyo/core`
+(`transportPolicy`): the plain-text SASL authenticator made from `user` and `password` sends the
+password as it is, so over `ws://` anyone on the way reads it. A `ws://` URL off loopback, or
+`.native({ rejectUnauthorized: false })`, is refused at attach (or when the config is read) with
+`leyyo.core.transport.refused` (graphdb-t174); `ws://localhost` and `ws://127.0.0.1` go as they
+are. Fix: use `wss://` (a private CA goes to gremlin's `ca` option in `.native(...)`); only when
+something else protects the path (a service mesh doing mTLS), give the connection an exception
+with its reason, `.configure({ url, insecure: { reason: 'mTLS by the mesh' } })` or
+`GRAPHDB_GREMLIN_INSECURE_REASON`. The reason is required in `staging` and `production`; every
+exception is warned about once and listed in the health output (`transport-exceptions`,
+graphdb-t175).
+
 A connection opens on its first call (see "When a connection opens" of `@leyyo/graphdb`), and
 the driver loads gremlin then; its config is still read and checked at start.
 `GRAPHDB_GREMLIN_EAGER=true` (or `eager: true`) opens it at bootstrap, and `GRAPHDB_EAGER` wins over
@@ -126,6 +139,7 @@ the client gave up on.
 | `GRAPHDB_GREMLIN_EAGER`                | boolean \| undefined | (optional) |        |         |
 | `GRAPHDB_GREMLIN_TRAVERSAL_SOURCE`     | text \| undefined    | (optional) |        |         |
 | `GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS`   | integer              | `60000`    |        |         |
+| `GRAPHDB_GREMLIN_INSECURE_REASON`      | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

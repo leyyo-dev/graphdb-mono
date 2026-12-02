@@ -38,7 +38,7 @@ export const graphdbSeeds = books.seeds;
  * The graph area of `@leyyo/migrate`: the attached connections of `@leyyo/graphdb`, their steps in
  * code and their files in each database's language
  * (`migrations/neo4j/{connection}/V001__x.cypher`, `.aql`, `.sql` on ArcadeDB, `.dql`, `.gremlin`),
- * under a lease per connection.
+ * under the lock of `migrateLock` per connection.
  */
 export const graphdbArea: MigrateArea<GraphdbBase, GraphdbBase> = {
   area: 'graphdb',
@@ -68,8 +68,9 @@ export interface GraphdbMigrate {
    * Applies the pending migrations: of the connections `args` names (`--<tech> [name]`, repeated;
    * the name `main` when it is left out), or of every attached connection that has migrations.
    * @throws {DeveloperError} the developer errors of `migrateRunner.run` of `@leyyo/migrate`,
-   * `leyyo.graphdb.no-compare-and-set` for a database that cannot hold a lease.
-   * @throws {MigrateLockTimeoutError} when another process held a connection's lease too long.
+   * `leyyo.graphdb.no-compare-and-set` for a database that cannot write its history atomically,
+   * the developer error of `migrateLock` when the application attached no lock store.
+   * @throws {MigrateLockTimeoutError} when another process held a connection's lock too long.
    * @throws {BaseError} the error of a failing step; the steps before it stay applied.
    */
   migrate(args?: readonly string[]): Promise<readonly MigrateReport[]>;
