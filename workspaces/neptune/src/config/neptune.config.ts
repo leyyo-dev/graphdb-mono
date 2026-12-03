@@ -56,16 +56,24 @@ export class GraphdbNeptuneConfig
   implements GraphdbNeptuneConf
 {
   /** `GRAPHDB_NEPTUNE_URL`: the openCypher HTTPS endpoint. */
-  @Field('leyyo.core.PlainText') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  url!: string;
   /** `GRAPHDB_NEPTUNE_QUERY_TIMEOUT_MS`: how long a query may run. */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /** `GRAPHDB_NEPTUNE_IS_IAM`: sign every request with SigV4. */
-  @Field('boolean | undefined') @Sealed() isIam: boolean | undefined;
+  @Field('boolean | undefined')
+  @Sealed()
+  isIam: boolean | undefined;
   /**
    * `GRAPHDB_NEPTUNE_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `GRAPHDB_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
   /** `GRAPHDB_NEPTUNE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
 }

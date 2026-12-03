@@ -23,7 +23,8 @@ afterEach(async () => {
 
 @Config('graphdb.test.ScopedMemoryConfig', { prefix: 'GRAPHDB_SCOPED_MEMORY', onDemand: true })
 class ScopedMemoryConfig implements GraphdbMemoryOptions {
-  @Field('boolean') eager!: boolean;
+  @Field('boolean')
+  eager!: boolean;
 }
 
 /**

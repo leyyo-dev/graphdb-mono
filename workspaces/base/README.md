@@ -45,8 +45,10 @@ GraphdbArango.create('social')
 
 @Injectable()
 class FriendService {
-  @InjectGraph('social') accessor db!: GraphdbBase;
-  @InjectGraph(GraphdbArango, 'social') accessor arango!: GraphdbArango; // typed `native`
+  @InjectGraph('social')
+  accessor db!: GraphdbBase;
+  @InjectGraph(GraphdbArango, 'social')
+  accessor arango!: GraphdbArango; // typed `native`
 
   async friends(id: string): Promise<unknown[]> {
     const { rows } = await this.db.execute('FOR v IN 1..1 OUTBOUND @id GRAPH "social" RETURN v', {

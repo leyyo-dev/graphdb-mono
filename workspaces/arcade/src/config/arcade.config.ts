@@ -25,22 +25,36 @@ export interface GraphdbArcadeOptions extends GraphdbServerOptions {
 @Config(GRAPHDB_ARCADE_CONFIG, { prefix: 'GRAPHDB_ARCADE', onDemand: true })
 export class GraphdbArcadeConfig implements GraphdbArcadeOptions {
   /** `GRAPHDB_ARCADE_URL`: `http://host:2480`. */
-  @Field('leyyo.core.PlainText') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  url!: string;
   /** `GRAPHDB_ARCADE_DATABASE`: the database on the server. */
-  @Field('leyyo.core.PlainText') @Sealed() database!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  database!: string;
   /** `GRAPHDB_ARCADE_USER`: the user. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** `GRAPHDB_ARCADE_PASSWORD`: the password. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** `GRAPHDB_ARCADE_QUERY_TIMEOUT_MS`: how long a query may run. */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /** `GRAPHDB_ARCADE_LANGUAGE`: the language of `execute`; `sql` when missing. */
-  @Field('leyyo.graphdb.arcade.ArcadeLanguage | undefined') language: ArcadeLanguage | undefined;
+  @Field('leyyo.graphdb.arcade.ArcadeLanguage | undefined')
+  language: ArcadeLanguage | undefined;
   /**
    * `GRAPHDB_ARCADE_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `GRAPHDB_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
   /** `GRAPHDB_ARCADE_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
 }

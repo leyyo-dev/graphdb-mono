@@ -29,10 +29,17 @@ export interface GraphdbDgraphOptions extends GraphdbServerOptions {
 @Config(GRAPHDB_DGRAPH_CONFIG, { prefix: 'GRAPHDB_DGRAPH', onDemand: true })
 export class GraphdbDgraphConfig extends GraphdbServerConfig implements GraphdbDgraphOptions {
   /** `GRAPHDB_DGRAPH_SSLMODE`: `disable`, `require` or `verify-ca`; `verify-ca` off loopback when missing. */
-  @Field('leyyo.graphdb.dgraph.DgraphSslMode | undefined') @Sealed() sslmode:
-    DgraphSslMode | undefined;
+  @Field('leyyo.graphdb.dgraph.DgraphSslMode | undefined')
+  @Sealed()
+  sslmode: DgraphSslMode | undefined;
   /** `GRAPHDB_DGRAPH_API_KEY`: an API key of Dgraph Cloud. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  apiKey: string | undefined;
   /** `GRAPHDB_DGRAPH_BEARER_TOKEN`: a bearer token. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() bearerToken: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  bearerToken: string | undefined;
 }

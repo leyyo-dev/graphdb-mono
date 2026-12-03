@@ -229,10 +229,14 @@ describe('injection', () => {
   test('[graphdb-t72] injects a connection by its name and by its class', () => {
     @Injectable()
     class FriendService {
-      @InjectGraph() accessor main!: GraphdbBase;
-      @InjectGraph('social') accessor social!: GraphdbBase;
-      @InjectGraph(FakeDatabase, 'social') accessor typed!: FakeDatabase;
-      @InjectGraph(OtherDatabase, 'social') accessor wrong!: OtherDatabase;
+      @InjectGraph()
+      accessor main!: GraphdbBase;
+      @InjectGraph('social')
+      accessor social!: GraphdbBase;
+      @InjectGraph(FakeDatabase, 'social')
+      accessor typed!: FakeDatabase;
+      @InjectGraph(OtherDatabase, 'social')
+      accessor wrong!: OtherDatabase;
     }
     const service = new FriendService();
     const main = FakeDatabase.create().configure(URL).attach();

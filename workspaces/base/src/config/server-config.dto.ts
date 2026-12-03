@@ -4,9 +4,11 @@ import type { GraphdbPoolOptions, GraphdbServerOptions } from '../server.ts';
 /** The pool part of a driver's config (`<PREFIX>_POOL_MAX`, `_POOL_IDLE_TIMEOUT_MS`). */
 export class GraphdbPoolConfig implements GraphdbPoolOptions {
   /** The most connections open at once. */
-  @Field('leyyo.core.Integer | undefined') max: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  max: number | undefined;
   /** How long an unused connection stays open. */
-  @Field('leyyo.core.Integer | undefined') idleTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  idleTimeoutMs: number | undefined;
 }
 
 /**
@@ -16,27 +18,42 @@ export class GraphdbPoolConfig implements GraphdbPoolOptions {
  */
 export class GraphdbServerConfig implements GraphdbServerOptions {
   /** Where the server is, in the driver's scheme. */
-  @Field('leyyo.core.PlainText') @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Sealed()
+  url!: string;
   /** The database on the server; the server's default when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() database: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  database: string | undefined;
   /** The user. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() user: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  user: string | undefined;
   /** The password. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() password: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  password: string | undefined;
   /** The pool of connections. */
-  @Field(GraphdbPoolConfig) pool!: GraphdbPoolConfig;
+  @Field(GraphdbPoolConfig)
+  pool!: GraphdbPoolConfig;
   /** How long opening a connection may take. */
-  @Field('leyyo.core.Integer | undefined') connectTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  connectTimeoutMs: number | undefined;
   /** How long a query may run. */
-  @Field('leyyo.core.Integer | undefined') queryTimeoutMs: number | undefined;
+  @Field('leyyo.core.Integer | undefined')
+  queryTimeoutMs: number | undefined;
   /**
    * `<PREFIX>_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `GRAPHDB_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
   /**
    * `<PREFIX>_INSECURE_REASON`: the exception from the transport policy of `@leyyo/core`, with its
    * reason (common-1660).
    */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
 }

@@ -14,7 +14,8 @@ export class GraphdbMigrateConfig {
    * attached graph connection at bootstrap, before anything serves; a connection with steps opens
    * for it, also one that would open on its first call.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }
 
 /** Whether the seeds of the graph databases run at start, `GRAPHDB_SEED_*`. */
@@ -25,5 +26,6 @@ export class GraphdbSeedConfig {
    * every attached graph connection at the end of bootstrap, after the migrations, before anything
    * serves.
    */
-  @Field('boolean') onStart = false;
+  @Field('boolean')
+  onStart = false;
 }

@@ -33,10 +33,13 @@ export const GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
 @Config(GRAPHDB_GREMLIN_CONFIG, { prefix: 'GRAPHDB_GREMLIN', onDemand: true })
 export class GraphdbGremlinConfig extends GraphdbServerConfig implements GraphdbGremlinOptions {
   /** `GRAPHDB_GREMLIN_TRAVERSAL_SOURCE`: the traversal source; `g` when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() traversalSource: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  traversalSource: string | undefined;
   /**
    * `GRAPHDB_GREMLIN_REQUEST_TIMEOUT_MS`: the longest wait for one answer, 60000 by default; `0`
    * waits without a limit. A tuning field: not sealed.
    */
-  @Field('leyyo.core.Integer') requestTimeoutMs = GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS;
+  @Field('leyyo.core.Integer')
+  requestTimeoutMs = GRAPHDB_GREMLIN_DEFAULT_REQUEST_TIMEOUT_MS;
 }
