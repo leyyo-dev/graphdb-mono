@@ -35,7 +35,8 @@ GraphdbArango.create('social').configure({ url, database: 'social', user, passwo
 class FriendService {
   @InjectGraph()
   accessor graph!: GraphdbBase;
-  @InjectGraph(GraphdbArango, 'social') accessor social!: GraphdbArango; // native: arangojs
+  @InjectGraph(GraphdbArango, 'social')
+  accessor social!: GraphdbArango; // native: arangojs
 
   async friendsOf(id: string): Promise<{ name: string }[]> {
     const query = 'MATCH (:User { id: $id })-[:FRIEND]->(f) RETURN f.name AS name';
