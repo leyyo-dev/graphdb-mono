@@ -292,6 +292,29 @@ describe('against a fake server', () => {
     await db.close();
   });
 
+  test('[graphdb-t191] the credentials are read again for every request, so a refreshed key signs the next one', async () => {
+    let reads = 0;
+    const refreshing = () => {
+      reads++;
+      return Promise.resolve({ accessKeyId: `AKID${String(reads)}`, secretAccessKey: 'secret' });
+    };
+    const db = GraphdbNeptune.create()
+      .configure({ url: fake.url, isIam: true, region: 'eu-west-1', credentials: refreshing })
+      .attach();
+    await db.connect();
+    const readsBefore = reads;
+    const sentBefore = fake.requests.length;
+    await db.execute('RETURN 1');
+    await db.execute('RETURN 2');
+    assert.equal(fake.requests.length - sentBefore, 2);
+    assert.equal(reads - readsBefore, 2);
+    assert.match(
+      fake.requests.at(-1)?.headers.authorization ?? '',
+      new RegExp(`Credential=AKID${String(reads)}/`),
+    );
+    await db.close();
+  });
+
   test('[graphdb-t154] credential options that do not fit together fail at connect, before Neptune', async () => {
     const db = GraphdbNeptune.create('partial')
       .configure({ url: fake.url, isIam: true, region: 'eu-west-1', accessKeyId: 'AKIDOWN' })

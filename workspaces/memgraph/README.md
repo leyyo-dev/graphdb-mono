@@ -60,7 +60,7 @@ await main.execute('CREATE (:Person {id: $id, name: $name})', { id: 7, name: 'Ad
 `GraphdbMemgraph` is a `GraphdbNeo4j` of its own `tech`: the same options, `.native(...)` for the
 driver config, a config of its own (`GRAPHDB_MEMGRAPH_*`, never falling back to `GRAPHDB_NEO4J_*`:
 Memgraph only speaks Neo4j's protocol, `dsr.5.7`), auto-commit queries (Memgraph allows schema changes only there) and Memgraph's
-errors, which it tells apart by their messages.
+errors, which it tells apart by their messages (graphdb-t121).
 
 <!-- lists:start -->
 
