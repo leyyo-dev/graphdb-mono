@@ -126,8 +126,10 @@ graphs.list();
 
 @Injectable()
 class FriendService {
-  @InjectGraph('social') accessor db!: GraphdbBase;
-  @InjectGraph(GraphdbArango, 'social') accessor arango!: GraphdbArango;
+  @InjectGraph('social')
+  accessor db!: GraphdbBase;
+  @InjectGraph(GraphdbArango, 'social')
+  accessor arango!: GraphdbArango;
 }
 ```
 
