@@ -1,0 +1,6 @@
+{
+  "leyyo.graphdb.migrate.GraphdbMigrateConfig": "2.0.0",
+  "leyyo.graphdb.migrate.GraphdbMigrateConfig.onStart": "2.0.0",
+  "leyyo.graphdb.migrate.GraphdbSeedConfig": "2.0.0",
+  "leyyo.graphdb.migrate.GraphdbSeedConfig.onStart": "2.0.0"
+}
