@@ -20,6 +20,8 @@ export interface GraphHttpRequest {
   readonly headers: Readonly<Record<string, string>>;
   /** Its body. */
   readonly body: string;
+  /** Cancels the request and its response body. */
+  readonly signal?: AbortSignal | undefined;
   /**
    * How long the request, its body included, may take; the default of the `http-client` provider
    * (`.client({ timeoutMs })`, `HTTP_CLIENT_TIMEOUT_MS`) when missing, else no limit.
@@ -105,28 +107,40 @@ class GraphHttpImpl implements GraphHttp {
       NO_LIMIT_MS;
     // One deadline for the headers and the body, whatever the library limits by its own timeout.
     const deadline = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        deadline.abort();
-        reject(new http.HttpClientTimeoutError({ method: 'POST', url, timeoutMs }));
-      }, timeoutMs);
-    });
+    const signal =
+      request.signal === undefined
+        ? deadline.signal
+        : AbortSignal.any([request.signal, deadline.signal]);
+    const canceled = Promise.withResolvers<never>();
+    const errorOfAbort = (): BaseError =>
+      deadline.signal.aborted
+        ? new http.HttpClientTimeoutError({ method: 'POST', url, timeoutMs })
+        : new http.HttpClientCanceledError({ method: 'POST', url });
+    const onAbort = (): void => {
+      canceled.reject(errorOfAbort());
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => {
+      deadline.abort();
+    }, timeoutMs);
     let reply: HttpClientReply;
     try {
-      reply = await Promise.race([
-        sender.send({
+      const sending = Promise.resolve().then(() => {
+        if (signal.aborted) {
+          throw errorOfAbort();
+        }
+        return sender.send({
           method: 'POST',
           url,
           headers: request.headers,
           body: ENCODER.encode(request.body),
           timeoutMs,
-          signal: deadline.signal,
+          signal,
           // A graph query may answer with much; only a limit the application set applies.
           maxResponseBytes: sender.maxResponseBytes ?? Number.MAX_SAFE_INTEGER,
-        }),
-        late,
-      ]);
+        });
+      });
+      reply = await Promise.race([sending, canceled.promise]);
     } catch (e) {
       // The provider saw the deadline as a cancel; it is the time limit.
       const error =
@@ -136,6 +150,7 @@ class GraphHttpImpl implements GraphHttp {
       throw request.mapError(error);
     } finally {
       clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
     }
     const text = DECODER.decode(reply.body);
     const json = this._jsonOf(text);

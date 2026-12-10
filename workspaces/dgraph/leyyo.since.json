@@ -1,0 +1,10 @@
+{
+  "leyyo.graphdb.dgraph.DgraphSslMode": "2.0.0",
+  "leyyo.graphdb.dgraph.DgraphSslMode#disable": "2.0.0",
+  "leyyo.graphdb.dgraph.DgraphSslMode#require": "2.0.0",
+  "leyyo.graphdb.dgraph.DgraphSslMode#verify-ca": "2.0.0",
+  "leyyo.graphdb.dgraph.GraphdbDgraphConfig": "2.0.0",
+  "leyyo.graphdb.dgraph.GraphdbDgraphConfig.apiKey": "2.0.0",
+  "leyyo.graphdb.dgraph.GraphdbDgraphConfig.bearerToken": "2.0.0",
+  "leyyo.graphdb.dgraph.GraphdbDgraphConfig.sslmode": "2.0.0"
+}

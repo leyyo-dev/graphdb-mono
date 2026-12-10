@@ -142,7 +142,7 @@ export class GraphdbNeptune extends GraphdbBase<
     });
   }
 
-  protected async open(): Promise<NeptuneClient> {
+  protected async open(signal?: AbortSignal): Promise<NeptuneClient> {
     const options = this.resolved();
     this._checkRegion(options);
     const { url, isIam, region } = options;
@@ -154,7 +154,7 @@ export class GraphdbNeptune extends GraphdbBase<
       ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
       mapError: (e, op) => this.mapError(e, op),
     });
-    await client.openCypher(this.pingQuery, undefined, { op: 'connect' });
+    await client.openCypher(this.pingQuery, undefined, { op: 'connect', signal });
     return client;
   }
 

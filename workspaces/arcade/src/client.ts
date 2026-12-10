@@ -20,6 +20,8 @@ export interface ArcadeCallOptions {
   readonly language?: ArcadeLanguage;
   /** The operation an error names; the method's name when missing. */
   readonly op?: string;
+  /** Cancels this call, including its response body. */
+  readonly signal?: AbortSignal | undefined;
   /** The session of a transaction (`begin`); every call of the transaction carries it. */
   readonly session?: string;
 }
@@ -140,6 +142,7 @@ export class ArcadeClient {
       body,
       options.op ?? endpoint,
       options.session,
+      options.signal,
     );
     const result = answer['result'];
     return Array.isArray(result) ? (result as R[]) : result === undefined ? [] : [result as R];
@@ -151,6 +154,7 @@ export class ArcadeClient {
     body: string,
     op: string,
     session: string | undefined,
+    signal?: AbortSignal,
   ): Promise<GraphHttpAnswer> {
     return graphHttp.post({
       url,
@@ -161,6 +165,7 @@ export class ArcadeClient {
       },
       body,
       timeoutMs: this._options.timeoutMs,
+      signal,
       mapError: (e) => this._options.mapError(e, op),
       failureOf: (status, json, text) => {
         const { exception, error, detail } = json ?? { error: text };

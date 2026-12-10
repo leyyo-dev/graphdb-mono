@@ -1,0 +1,19 @@
+{
+  "leyyo.graphdb.arcade.ArcadeLanguage": "2.0.0",
+  "leyyo.graphdb.arcade.ArcadeLanguage#cypher": "2.0.0",
+  "leyyo.graphdb.arcade.ArcadeLanguage#graphql": "2.0.0",
+  "leyyo.graphdb.arcade.ArcadeLanguage#gremlin": "2.0.0",
+  "leyyo.graphdb.arcade.ArcadeLanguage#mongo": "2.0.0",
+  "leyyo.graphdb.arcade.ArcadeLanguage#opencypher": "2.0.0",
+  "leyyo.graphdb.arcade.ArcadeLanguage#sql": "2.0.0",
+  "leyyo.graphdb.arcade.ArcadeLanguage#sqlscript": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig.database": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig.eager": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig.insecure": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig.language": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig.password": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig.url": "2.0.0",
+  "leyyo.graphdb.arcade.GraphdbArcadeConfig.user": "2.0.0"
+}

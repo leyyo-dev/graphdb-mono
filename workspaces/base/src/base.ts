@@ -8,6 +8,7 @@ import {
   sourceHookTool,
   type HookSet,
   sourceSettings,
+  timeLimits,
   type SourceSettings,
   transportPolicy,
   type TransportInsecure,
@@ -208,6 +209,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   private _graphdbOpenedAt = 0;
   /** The open in flight, so a second `connect` shares it and `close` waits for it. */
   private _connecting: Promise<void> | undefined;
+  private _openAbort: AbortController | undefined;
+  private _closing: Promise<void> | undefined;
+  private _shutting: Promise<void> | undefined;
 
   /**
    * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
@@ -540,6 +544,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * the library's error.
    */
   async connect(): Promise<void> {
+    if (this._closing !== undefined || this._shutting !== undefined) {
+      throw new GraphUnavailableError({ database: this.name, op: 'connect' });
+    }
     if (this._native !== undefined) {
       return;
     }
@@ -548,22 +555,25 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
-    const connecting = this._open();
+    const controller = new AbortController();
+    this._openAbort = controller;
+    const connecting = this._open(controller.signal);
     this._connecting = connecting;
     try {
       await connecting;
     } finally {
       if (this._connecting === connecting) {
         this._connecting = undefined;
+        this._openAbort = undefined;
       }
     }
   }
 
   /** Opens the client within its ceiling, then tells the hooks; `connect` keeps it in flight. */
-  private async _open(): Promise<void> {
+  private async _open(signal: AbortSignal): Promise<void> {
     await this._measureOperation('connect', async () => {
       try {
-        this._native = await this._openWithin();
+        this._native = await this._openWithin(signal);
       } catch (e) {
         throw this.mapError(e, 'connect');
       }
@@ -585,20 +595,30 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * The client of `open`, or a `GraphTimeoutError` when it takes longer than the query ceiling;
    * a client that arrives after it is closed, and its failure dropped.
    */
-  private async _openWithin(): Promise<N> {
-    const opening = this.open();
+  private async _openWithin(signal: AbortSignal): Promise<N> {
+    const driverAbort = new AbortController();
     const timeoutMs = this.queryTimeoutOf(this.resolved());
-    if (timeoutMs === undefined) {
-      return opening;
-    }
     let isLate = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const ceiling = new Promise<never>((_resolve, reject) => {
+    const ceiling = Promise.withResolvers<never>();
+    const expire = (error: GraphUnavailableError | GraphTimeoutError): void => {
+      isLate = true;
+      ceiling.reject(error);
+      driverAbort.abort(error);
+    };
+    const cancelOpen = (): void => {
+      expire(new GraphUnavailableError({ database: this.name, op: 'connect' }));
+    };
+    const opening = this.open(driverAbort.signal);
+    signal.addEventListener('abort', cancelOpen, { once: true });
+    if (signal.aborted) {
+      cancelOpen();
+    }
+    if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
-        isLate = true;
-        reject(new GraphTimeoutError({ database: this.name, op: 'connect' }));
+        expire(new GraphTimeoutError({ database: this.name, op: 'connect' }));
       }, timeoutMs);
-    });
+    }
     // A client that arrives after the ceiling is closed; a late failure has nobody to tell.
     void opening.then(
       (native) => {
@@ -617,30 +637,72 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       () => undefined,
     );
     try {
-      return await Promise.race([opening, ceiling]);
+      return await Promise.race([opening, ceiling.promise]);
     } finally {
       clearTimeout(timer);
+      signal.removeEventListener('abort', cancelOpen);
     }
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. Does nothing when it is closed. An
-   * open still in flight is waited for and its client closed, so none is left behind. The hooks are
+   * Closes the connection; the lifecycle calls it at shutdown with its budget. Does nothing when it
+   * is closed. Without `timeoutMs`, an open still in flight is waited for within its own ceiling
+   * (`queryTimeoutMs`) and the library's close is waited for. With it, each phase (the open, then
+   * the library's close) takes at most half of it: an open that outlasts its phase is canceled,
+   * and a library close that outlasts its phase is given up, so a later `connect` opens a new
+   * client. A `connect` while the close runs is refused with `GraphUnavailableError`. The hooks are
    * told (`closed`), also when the library fails to close it.
    * @throws {GraphDatabaseError} and the other error classes, mapped from the library's error.
    */
-  async close(): Promise<void> {
-    if (this._connecting !== undefined) {
-      // Its failure belongs to the caller of `connect`; there is nothing to close then.
-      await this._connecting.catch(() => undefined);
+  async close(timeoutMs?: number): Promise<void> {
+    this._closing ??= this._closeWithin(timeoutMs).finally(() => {
+      this._closing = undefined;
+    });
+    await this._closing;
+  }
+
+  private async _closeWithin(timeoutMs: number | undefined): Promise<void> {
+    const phaseMs = timeoutMs === undefined ? undefined : Math.max(1, Math.floor(timeoutMs / 2));
+    const connecting = this._connecting;
+    if (connecting !== undefined) {
+      if (phaseMs === undefined) {
+        // Its failure belongs to the caller of `connect`; the open's own ceiling bounds it.
+        await connecting.catch(() => undefined);
+      } else if (await timeLimits.outlasts(connecting, phaseMs)) {
+        this._openAbort?.abort();
+        log.warn('A graph connection was still opening at shutdown', { database: this.name });
+      }
     }
     const native = this._native;
     if (native === undefined) {
       return;
     }
     this._native = undefined;
+    // `shutting` is the token of this close: a late end of a close that was given up clears
+    // nothing of a newer one.
+    const shutting: Promise<void> = Promise.resolve()
+      .then(() => this.shut(native))
+      .finally(() => {
+        if (this._shutting === shutting) {
+          this._shutting = undefined;
+        }
+      });
+    this._shutting = shutting;
     try {
-      await this.shut(native);
+      if (phaseMs === undefined) {
+        await shutting;
+      } else if (await timeLimits.outlasts(shutting, phaseMs)) {
+        // The old client is given up: a later `connect` opens a new one.
+        this._shutting = undefined;
+        void shutting.catch((e: unknown) => {
+          log.warn('A graph client that was given up at shutdown failed to close', e, {
+            database: this.name,
+          });
+        });
+        log.warn('A graph connection did not close in time', { database: this.name, phaseMs });
+      } else {
+        await shutting;
+      }
     } catch (e) {
       throw this.mapError(e, 'close');
     } finally {
@@ -889,9 +951,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   /**
    * Creates the client of the library and checks that the database answers. A driver loads its
    * library here (`await import(...)`, types with `import type`), so an application whose
-   * connection never opens never loads it.
+   * connection never opens never loads it. The signal requests cleanup of a partially opened client.
    */
-  protected abstract open(): Promise<N>;
+  protected abstract open(signal?: AbortSignal): Promise<N>;
   /** Closes the client of the library. */
   protected abstract shut(native: N): Promise<void>;
   /** Runs one query and gives its rows. */

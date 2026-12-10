@@ -1,0 +1,19 @@
+{
+  "leyyo.graphdb.GraphAuthenticationError": "2.0.0",
+  "leyyo.graphdb.GraphConflictError": "2.0.0",
+  "leyyo.graphdb.GraphConstraintError": "2.0.0",
+  "leyyo.graphdb.GraphDatabaseError": "2.0.0",
+  "leyyo.graphdb.GraphQueryError": "2.0.0",
+  "leyyo.graphdb.GraphQuotaError": "2.0.0",
+  "leyyo.graphdb.GraphTimeoutError": "2.0.0",
+  "leyyo.graphdb.GraphUnavailableError": "2.0.0",
+  "leyyo.graphdb.GraphdbConfig": "2.0.0",
+  "leyyo.graphdb.GraphdbConfig.eager": "2.0.0",
+  "leyyo.graphdb.GraphdbConnectionScope": "2.0.0",
+  "leyyo.graphdb.GraphdbConnectionScope#process": "2.0.0",
+  "leyyo.graphdb.GraphdbConnectionScope#request": "2.0.0",
+  "leyyo.graphdb.MemoryDirection": "2.0.0",
+  "leyyo.graphdb.MemoryDirection#both": "2.0.0",
+  "leyyo.graphdb.MemoryDirection#in": "2.0.0",
+  "leyyo.graphdb.MemoryDirection#out": "2.0.0"
+}

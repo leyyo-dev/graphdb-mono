@@ -34,6 +34,8 @@ export interface NeptuneFailure {
 export interface NeptuneCallOptions {
   /** The operation an error names; the method's name when missing. */
   readonly op?: string;
+  /** Cancels this call, including its response body. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** What `NeptuneClient` needs. */
@@ -88,16 +90,27 @@ export class NeptuneClient {
     if (params !== undefined) {
       form.set('parameters', JSON.stringify(params));
     }
-    const answer = await this._send('/openCypher', form.toString(), options.op ?? 'openCypher');
+    const answer = await this._send(
+      '/openCypher',
+      form.toString(),
+      options.op ?? 'openCypher',
+      options.signal,
+    );
     const results = answer['results'];
     return Array.isArray(results) ? (results as R[]) : [];
   }
 
   /** Sends one request, signed when there are credentials, throwing a mapped error for a failure. */
-  private async _send(path: string, body: string, op: string): Promise<Record<string, unknown>> {
+  private async _send(
+    path: string,
+    body: string,
+    op: string,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
     let target: URL;
     let headers: Record<string, string>;
     try {
+      signal?.throwIfAborted();
       target = new URL(`${this.url}${path}`);
       headers = await this._headersOf(target, body);
     } catch (e) {
@@ -108,6 +121,7 @@ export class NeptuneClient {
       headers,
       body,
       timeoutMs: this._options.timeoutMs,
+      signal,
       mapError: (e) => this._options.mapError(e, op),
       failureOf: (status, found, text) => {
         const { code, detailedMessage, requestId } = found ?? { detailedMessage: text };

@@ -144,7 +144,7 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
     return PINGS[this._language()] ?? 'SELECT 1';
   }
 
-  protected async open(): Promise<ArcadeClient> {
+  protected async open(signal?: AbortSignal): Promise<ArcadeClient> {
     const graph = this.resolved();
     const queryTimeoutMs = this.queryTimeoutOf(graph);
     const client = new ArcadeClient({
@@ -156,7 +156,7 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
       ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
       mapError: (e, op) => this.mapError(e, op),
     });
-    await client.query('SELECT 1', undefined, { language: 'sql', op: 'connect' });
+    await client.query('SELECT 1', undefined, { language: 'sql', op: 'connect', signal });
     return client;
   }
 

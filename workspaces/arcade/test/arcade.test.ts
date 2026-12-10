@@ -1,7 +1,13 @@
 import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { DeveloperError, provider, sourceHookTool, type SourceOpened } from '@leyyo/core';
+import {
+  DeveloperError,
+  provider,
+  timeLimits,
+  sourceHookTool,
+  type SourceOpened,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -108,6 +114,33 @@ describe('against a fake server', () => {
 
   afterEach(() => {
     graphs.$testReset();
+  });
+
+  test('[graphdb-t200] shutdown cancels the ArcadeDB opening probe while its HTTP body is pending', async () => {
+    const started = Promise.withResolvers<ServerResponse>();
+    const closed = Promise.withResolvers<undefined>();
+    const endpoint = await vitestKit.httpServer((_request, response) => {
+      response.once('close', () => {
+        closed.resolve(undefined);
+      });
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.write('{');
+      started.resolve(response);
+      return undefined;
+    });
+    const db = GraphdbArcade.create('stalled-open')
+      .configure({ url: endpoint.url, database: 'kg', queryTimeoutMs: 0 })
+      .attach();
+    const connecting = db.connect().catch((e: unknown) => e);
+    const response = await started.promise;
+    try {
+      await db.close(80);
+      assert.ok((await connecting) instanceof GraphUnavailableError);
+      assert.equal(await timeLimits.outlasts(closed.promise, 500), false);
+      assert.equal(db.isConnected, false);
+    } finally {
+      response.destroy();
+    }
   });
 
   /** A connection to the fake server, opened. */

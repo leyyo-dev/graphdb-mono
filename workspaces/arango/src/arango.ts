@@ -152,16 +152,37 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
    * Loads arangojs (an application whose connection never opens never loads it), creates the
    * client and checks that the server answers.
    */
-  protected async open(): Promise<Database> {
+  protected async open(signal?: AbortSignal): Promise<Database> {
+    signal?.throwIfAborted();
     const { Database } = await arangoLibrary.load();
-    const db = new Database(this._configOf(this.resolved(), this._library));
+    signal?.throwIfAborted();
+    const options = this._configOf(this.resolved(), this._library);
+    let isOpening = true;
+    const beforeRequest: ConfigOptions['beforeRequest'] = (request) => {
+      if (!isOpening || signal === undefined) {
+        return options.beforeRequest?.(request);
+      }
+      signal.throwIfAborted();
+      return Promise.resolve(options.beforeRequest?.(request)).then(() => {
+        signal.throwIfAborted();
+      });
+    };
+    const db = new Database(signal === undefined ? options : { ...options, beforeRequest });
+    const close = (): void => {
+      db.close();
+    };
+    signal?.addEventListener('abort', close, { once: true });
     try {
       await db.version();
+      signal?.throwIfAborted();
+      return db;
     } catch (e) {
-      db.close();
+      close();
       throw e;
+    } finally {
+      isOpening = false;
+      signal?.removeEventListener('abort', close);
     }
-    return db;
   }
 
   protected shut(native: Database): Promise<void> {

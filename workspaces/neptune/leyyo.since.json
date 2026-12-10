@@ -1,0 +1,8 @@
+{
+  "leyyo.graphdb.neptune.GraphdbNeptuneConfig": "2.0.0",
+  "leyyo.graphdb.neptune.GraphdbNeptuneConfig.eager": "2.0.0",
+  "leyyo.graphdb.neptune.GraphdbNeptuneConfig.insecure": "2.0.0",
+  "leyyo.graphdb.neptune.GraphdbNeptuneConfig.isIam": "2.0.0",
+  "leyyo.graphdb.neptune.GraphdbNeptuneConfig.queryTimeoutMs": "2.0.0",
+  "leyyo.graphdb.neptune.GraphdbNeptuneConfig.url": "2.0.0"
+}

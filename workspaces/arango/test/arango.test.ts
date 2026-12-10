@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import type { ServerResponse } from 'node:http';
+import { timeLimits } from '@leyyo/core';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import type { TestHttpServer } from '@leyyo/test';
@@ -139,6 +141,61 @@ describe('limits against a fake server', () => {
 
   afterEach(() => {
     graphs.$testReset();
+  });
+
+  test('[graphdb-t203] shutdown cancels an ArangoDB version probe before headers arrive', async () => {
+    const started = Promise.withResolvers<ServerResponse>();
+    const closed = Promise.withResolvers<undefined>();
+    const endpoint = await vitestKit.httpServer((_request, response) => {
+      response.once('close', () => {
+        closed.resolve(undefined);
+      });
+      started.resolve(response);
+      return undefined;
+    });
+    const db = GraphdbArango.create('stalled-version')
+      .configure({ url: endpoint.url, queryTimeoutMs: 0 })
+      .attach();
+    const connecting = db.connect().catch((e: unknown) => e);
+    const response = await started.promise;
+    try {
+      await db.close(80);
+      assert.ok((await connecting) instanceof GraphUnavailableError);
+      assert.equal(await timeLimits.outlasts(closed.promise, 500), false);
+    } finally {
+      response.destroy();
+    }
+  });
+
+  test('[graphdb-t204] shutdown prevents a late ArangoDB request hook from dispatching the probe', async () => {
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const db = GraphdbArango.create('stalled-hook')
+      .configure({ url: fake.url, queryTimeoutMs: 0 })
+      .native({
+        beforeRequest: () => {
+          entered.resolve(undefined);
+          return gate.promise;
+        },
+      })
+      .attach();
+    // The driver's own open settles once the late hook has returned and the probe was decided.
+    const open = vi.spyOn(db as unknown as { open(): Promise<unknown> }, 'open');
+    const connecting = db.connect().catch((e: unknown) => e);
+    try {
+      await entered.promise;
+      await db.close(80);
+      assert.ok((await connecting) instanceof GraphUnavailableError);
+      gate.resolve(undefined);
+      const opening = open.mock.results[0]?.value as Promise<unknown>;
+      await opening.then(
+        () => assert.fail('the abandoned open must not succeed'),
+        () => undefined,
+      );
+      assert.equal(fake.requests.length, 0);
+    } finally {
+      gate.resolve(undefined);
+    }
   });
 
   test('[graphdb-t27] the server kills a query after queryTimeoutMs itself (maxRuntime); 0 sends none', async () => {

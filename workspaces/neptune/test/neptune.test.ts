@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, provider } from '@leyyo/core';
+import { config, DeveloperError, envSource, provider, timeLimits } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -85,6 +85,67 @@ describe('against a fake server', () => {
 
   afterEach(() => {
     graphs.$testReset();
+  });
+
+  test('[graphdb-t201] shutdown cancels the Neptune opening probe while its HTTP body is pending', async () => {
+    const started = Promise.withResolvers<ServerResponse>();
+    const closed = Promise.withResolvers<undefined>();
+    const endpoint = await vitestKit.httpServer((_request, response) => {
+      response.once('close', () => {
+        closed.resolve(undefined);
+      });
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.write('{');
+      started.resolve(response);
+      return undefined;
+    });
+    const db = GraphdbNeptune.create('stalled-open')
+      .configure({ url: endpoint.url, queryTimeoutMs: 0 })
+      .attach();
+    const connecting = db.connect().catch((e: unknown) => e);
+    const response = await started.promise;
+    try {
+      await db.close(80);
+      assert.ok((await connecting) instanceof GraphUnavailableError);
+      assert.equal(await timeLimits.outlasts(closed.promise, 500), false);
+      assert.equal(db.isConnected, false);
+    } finally {
+      response.destroy();
+    }
+  });
+
+  test('[graphdb-t202] a late Neptune IAM signature does not send an abandoned opening probe', async () => {
+    const started = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<{ accessKeyId: string; secretAccessKey: string }>();
+    const db = GraphdbNeptune.create('late-signature')
+      .configure({
+        url: fake.url,
+        queryTimeoutMs: 0,
+        isIam: true,
+        region: 'eu-west-1',
+        credentials: () => {
+          started.resolve(undefined);
+          return gate.promise;
+        },
+      })
+      .attach();
+    // The driver's own open settles once the late signature is in and the probe was decided.
+    const open = vi.spyOn(db as unknown as { open(): Promise<unknown> }, 'open');
+    const connecting = db.connect().catch((e: unknown) => e);
+    try {
+      await started.promise;
+      await db.close(80);
+      assert.ok((await connecting) instanceof GraphUnavailableError);
+      gate.resolve({ accessKeyId: 'AKIDTEST', secretAccessKey: 'secret' });
+      const opening = open.mock.results[0]?.value as Promise<unknown>;
+      await opening.then(
+        () => assert.fail('the abandoned open must not succeed'),
+        () => undefined,
+      );
+      assert.equal(fake.requests.length, 0);
+    } finally {
+      gate.resolve({ accessKeyId: 'AKIDTEST', secretAccessKey: 'secret' });
+    }
   });
 
   const credentials = () =>

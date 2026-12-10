@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { Injectable, Logger } from '@leyyo/core';
+import { Injectable, Logger, timeLimits } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphConflictError,
@@ -93,6 +93,106 @@ describe('host', () => {
     assert.equal(db.opened.length, 1);
     assert.equal(db.opened[0]?.isClosed, true);
     assert.equal(db.isConnected, false);
+  });
+
+  test('[graphdb-t192] shutdown bounds an open even with query timeouts disabled', async () => {
+    const db = FakeDatabase.create('late')
+      .configure({ ...URL, queryTimeoutMs: 0 })
+      .attach();
+    const gate = Promise.withResolvers<undefined>();
+    db.openGate = gate.promise;
+    const connecting = db.connect().catch((e: unknown) => e);
+    const closing = db.close(40);
+    try {
+      assert.equal(await timeLimits.outlasts(closing, 200), false);
+      assert.ok((await connecting) instanceof GraphUnavailableError);
+      assert.equal(db.isConnected, false);
+      gate.resolve(undefined);
+      await vi.waitFor(() => {
+        assert.equal(db.opened[0]?.isClosed, true);
+      });
+      assert.equal(db.isConnected, false);
+    } finally {
+      gate.resolve(undefined);
+      await closing;
+    }
+  });
+
+  test('[graphdb-t193] a stalled native shutdown is given up without holding a healthy peer open; a later connect opens anew', async () => {
+    const stuck = FakeDatabase.create('stalled-close').configure(URL).attach();
+    const peer = FakeDatabase.create('peer').configure(URL).attach();
+    await Promise.all([stuck.connect(), peer.connect()]);
+    const gate = Promise.withResolvers<undefined>();
+    stuck.shutGate = gate.promise;
+    const closing = new GraphHost().close({
+      stage: 'shutdown',
+      signal: new AbortController().signal,
+      timeoutMs: 80,
+    });
+    try {
+      assert.equal(await timeLimits.outlasts(closing, 200), false);
+      assert.equal(peer.isConnected, false);
+      // The old client is abandoned: the next connect opens a new one at once.
+      stuck.shutGate = undefined;
+      await stuck.connect();
+      assert.equal(stuck.isConnected, true);
+      assert.equal(stuck.opened.length, 2);
+      gate.resolve(undefined);
+      await testTool.until(() => stuck.opened[0]?.isClosed);
+      assert.equal(stuck.opened[1]?.isClosed, false);
+      assert.equal(stuck.isConnected, true);
+    } finally {
+      gate.resolve(undefined);
+      await closing;
+    }
+    await stuck.close();
+    assert.equal(stuck.opened.at(1)?.isClosed, true);
+  });
+
+  test('[graphdb-t205] the late end of a given-up close leaves the close of a newer client alone', async () => {
+    const db = FakeDatabase.create('late-shut').configure(URL).attach();
+    await db.connect();
+    const oldGate = Promise.withResolvers<undefined>();
+    const newGate = Promise.withResolvers<undefined>();
+    db.shutGate = oldGate.promise;
+    await db.close(40);
+    db.shutGate = newGate.promise;
+    await db.connect();
+    const closing = db.close();
+    try {
+      oldGate.resolve(undefined);
+      await testTool.until(() => db.opened[0]?.isClosed);
+      // The newer close still runs: it stays fenced against a new open.
+      await assert.rejects(db.connect(), GraphUnavailableError);
+      assert.equal(db.opened.length, 2);
+      newGate.resolve(undefined);
+      await closing;
+      assert.equal(db.opened[1]?.isClosed, true);
+    } finally {
+      oldGate.resolve(undefined);
+      newGate.resolve(undefined);
+      await closing;
+    }
+  });
+
+  test('[graphdb-t206] a close without a budget waits for a pending open instead of canceling it', async () => {
+    const db = FakeDatabase.create('slow-open').configure(URL).attach();
+    const gate = Promise.withResolvers<undefined>();
+    db.openGate = gate.promise;
+    const connecting = db.connect();
+    const closing = db.close();
+    try {
+      gate.resolve(undefined);
+      // The open was not canceled: it succeeds, then the close closes its client.
+      await connecting;
+      await closing;
+      assert.equal(db.opened.length, 1);
+      assert.equal(db.opened[0]?.isClosed, true);
+      assert.equal(db.isConnected, false);
+    } finally {
+      gate.resolve(undefined);
+      await closing;
+    }
   });
 
   test('[graphdb-t62] a connection that fails to close is logged as a warning; the others still close', async () => {

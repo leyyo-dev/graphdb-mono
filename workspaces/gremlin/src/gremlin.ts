@@ -1,4 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import {
+  Agent as HttpAgent,
+  globalAgent as httpAgent,
+  type ClientRequest,
+  type RequestOptions,
+} from 'node:http';
+import { Agent as HttpsAgent, globalAgent as httpsAgent } from 'node:https';
 import { closing, DeveloperError, type HookSet, logger, networkErrors } from '@leyyo/core';
 import {
   GraphAuthenticationError,
@@ -188,19 +195,118 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
    * Loads gremlin (an application whose connection never opens never loads it), opens the client
    * and checks that the server answers.
    */
-  protected async open(): Promise<GremlinClient> {
+  protected async open(signal?: AbortSignal): Promise<GremlinClient> {
+    signal?.throwIfAborted();
     const options = this.resolved();
     this.checkLimitOption('requestTimeoutMs', options.requestTimeoutMs);
     const gremlin = await gremlinLibrary.load();
-    const client = new gremlin.driver.Client(options.url, this._optionsOf(options, this._library));
+    signal?.throwIfAborted();
+    const library = this._optionsOf(options, this._library);
+    let cancelTransport: (() => void) | undefined;
+    let openingFailed = false;
+    let isReady = false;
+    const track = (request: ClientRequest): void => {
+      if (isReady) {
+        return;
+      }
+      if (openingFailed) {
+        request.destroy();
+        return;
+      }
+      cancelTransport = () => {
+        request.destroy();
+      };
+      request.once('response', (response) => {
+        const socket = response.socket;
+        cancelTransport = () => {
+          if (response.readableEnded || response.destroyed) {
+            request.destroy();
+            return;
+          }
+          // Gremlin's async error-response reader rejects without a handler on a socket reset.
+          // End its abandoned body before destroying the request so the SDK can finish the open.
+          response.once('end', () => {
+            socket.destroy();
+          });
+          response.push(null);
+        };
+      });
+      request.once('upgrade', (_response, socket) => {
+        cancelTransport = () => {
+          socket.destroy();
+        };
+      });
+    };
+    const client = new gremlin.driver.Client(options.url, {
+      ...library,
+      agent: this._openingAgent(options.url, library['agent'], track),
+    });
+    const onAbort = (): void => {
+      if (openingFailed) {
+        return;
+      }
+      openingFailed = true;
+      cancelTransport?.();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     try {
       await this._timed('connect', () => client.open());
+      signal?.throwIfAborted();
       await this._timed('connect', () => client.submit(this.pingQuery));
+      signal?.throwIfAborted();
+      isReady = true;
+      return client;
     } catch (e) {
+      onAbort();
       this._drop(client);
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      cancelTransport = undefined;
     }
-    return client;
+  }
+
+  /**
+   * The agent gremlin passes to ws: it tracks the handshake request before the upgrade, so an
+   * abandoned open can destroy it, and leaves socket creation and pooling to the configured agent
+   * (`agent` of `.native(...)`; `false` is a fresh agent, none the global one).
+   */
+  private _openingAgent(
+    url: string,
+    configured: unknown,
+    track: (request: ClientRequest) => void,
+  ): unknown {
+    const isTls = /^wss:/i.test(url);
+    const agent =
+      configured === false
+        ? isTls
+          ? new HttpsAgent()
+          : new HttpAgent()
+        : (configured ?? (isTls ? httpsAgent : httpAgent));
+    if (
+      typeof agent !== 'object' ||
+      !('addRequest' in agent) ||
+      typeof agent.addRequest !== 'function'
+    ) {
+      return agent;
+    }
+    const addRequest = agent.addRequest as (
+      request: ClientRequest,
+      options: RequestOptions,
+    ) => void;
+    return new Proxy(agent, {
+      get(target, key): unknown {
+        if (key === 'addRequest') {
+          return (request: ClientRequest, options: RequestOptions): void => {
+            track(request);
+            if (!request.destroyed) {
+              addRequest.call(target, request, options);
+            }
+          };
+        }
+        return Reflect.get(target, key, target);
+      },
+    });
   }
 
   protected async shut(native: GremlinClient): Promise<void> {

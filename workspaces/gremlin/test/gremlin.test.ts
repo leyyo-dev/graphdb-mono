@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { Agent, type ClientRequest } from 'node:http';
 import { createServer, type Socket } from 'node:net';
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
@@ -441,6 +443,7 @@ describe('request timeout', () => {
     const server = createServer((socket) => {
       sockets.add(socket);
       socket.on('error', () => undefined);
+      socket.resume();
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -452,6 +455,12 @@ describe('request timeout', () => {
       const startedAt = Date.now();
       await assert.rejects(db.connect(), GraphTimeoutError);
       assert.ok(Date.now() - startedAt < 2000);
+      await vi.waitFor(
+        () => {
+          assert.ok([...sockets].every((socket) => socket.destroyed));
+        },
+        { timeout: 500 },
+      );
     } finally {
       for (const socket of sockets) {
         socket.destroy();
@@ -462,6 +471,27 @@ describe('request timeout', () => {
         }),
       );
     }
+  });
+
+  test('[graphdb-t197] shutdown closes the upgrade socket through the supplied HTTP agent', async () => {
+    const agent = new Agent();
+    const createConnection = vi.spyOn(agent, 'createConnection');
+    try {
+      assert.equal(await checkCancelledSocket('ws', agent), true);
+      assert.equal(createConnection.mock.calls.length, 1);
+    } finally {
+      agent.destroy();
+    }
+  });
+
+  test('[graphdb-t198] shutdown closes the socket during the TLS handshake', async () => {
+    const closed = await checkCancelledSocket('wss');
+    assert.equal(closed, true);
+  });
+
+  test('[graphdb-t199] shutdown closes a rejected upgrade whose response body stalls', async () => {
+    const closed = await checkCancelledSocket('ws', undefined, true);
+    assert.equal(closed, true);
   });
 
   test('[graphdb-t113] the server stops a script before the client gives up: queryTimeoutMs, else the request timeout less a grace', async () => {
@@ -550,3 +580,73 @@ describe('transport policy (common-1660)', () => {
     );
   });
 });
+
+async function checkCancelledSocket(
+  scheme: 'ws' | 'wss',
+  agent?: Agent,
+  partialResponse = false,
+): Promise<boolean> {
+  const request = Promise.withResolvers<Socket>();
+  // The client has read the rejected upgrade's headers; the agent sees the handshake request.
+  const responded = Promise.withResolvers<undefined>();
+  let ownAgent: Agent | undefined;
+  if (partialResponse) {
+    ownAgent = agent === undefined ? new Agent() : undefined;
+    const watched = (agent ?? ownAgent) as unknown as {
+      addRequest(request: ClientRequest, options: unknown): void;
+    };
+    const addRequest = watched.addRequest.bind(watched);
+    watched.addRequest = (clientRequest, options): void => {
+      clientRequest.once('response', () => {
+        responded.resolve(undefined);
+      });
+      addRequest(clientRequest, options);
+    };
+    agent ??= ownAgent;
+  }
+  const server = createServer((socket) => {
+    socket.once('data', () => {
+      if (partialResponse) {
+        socket.write('HTTP/1.1 503 Service Unavailable\r\nContent-Length: 100\r\n\r\nx');
+      }
+      request.resolve(socket);
+    });
+  });
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
+  const address = server.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  const db = GraphdbGremlin.create('cancel-opening')
+    .configure({
+      url: `${scheme}://127.0.0.1:${String(address.port)}/gremlin`,
+      queryTimeoutMs: 0,
+      requestTimeoutMs: 0,
+    })
+    .native(agent === undefined ? {} : { agent })
+    .attach();
+  const connecting = db.connect().catch((e: unknown) => e);
+  const socket = await request.promise;
+  try {
+    if (partialResponse) {
+      await responded.promise;
+    }
+    await db.close(80);
+    assert.ok((await connecting) instanceof GraphUnavailableError);
+    await vi.waitFor(
+      () => {
+        assert.equal(socket.destroyed, true);
+      },
+      { timeout: 500 },
+    );
+    return socket.destroyed;
+  } finally {
+    ownAgent?.destroy();
+    socket.destroy();
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve();
+      });
+    });
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "leyyo.graphdb.gremlin.GraphdbGremlinConfig": "2.0.0",
+  "leyyo.graphdb.gremlin.GraphdbGremlinConfig.requestTimeoutMs": "2.0.0",
+  "leyyo.graphdb.gremlin.GraphdbGremlinConfig.traversalSource": "2.0.0"
+}

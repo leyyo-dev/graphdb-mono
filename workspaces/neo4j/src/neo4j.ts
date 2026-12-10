@@ -157,21 +157,35 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
    * Loads neo4j-driver (an application whose connection never opens never loads it), creates the
    * driver and checks that the server answers.
    */
-  protected async open(): Promise<Driver> {
+  protected async open(signal?: AbortSignal): Promise<Driver> {
+    signal?.throwIfAborted();
     const neo4j = await neo4jLibrary.load();
+    signal?.throwIfAborted();
     const options = this.resolved();
     const { url, user, password, database } = options;
     const auth = user === undefined ? undefined : neo4j.auth.basic(user, password ?? '');
     const driver = neo4j.driver(url, auth, this._configOf(options, this._library));
-    try {
-      await driver.verifyConnectivity(database === undefined ? {} : { database });
-    } catch (e) {
-      await closing.quietly(() => driver.close(), {
+    let closingDriver: Promise<void> | undefined;
+    const closeDriver = (): Promise<void> => {
+      closingDriver ??= closing.quietly(() => driver.close(), {
         area: 'graphdb',
-        tech: 'neo4j',
+        tech: this.tech,
         what: 'driver',
       });
+      return closingDriver;
+    };
+    const onAbort = (): void => {
+      void closeDriver();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      await driver.verifyConnectivity(database === undefined ? {} : { database });
+      signal?.throwIfAborted();
+    } catch (e) {
+      await closeDriver();
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
     return driver;
   }

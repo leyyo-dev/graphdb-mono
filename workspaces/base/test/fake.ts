@@ -52,6 +52,7 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
   failOpen: Error | undefined;
   /** When set, `open` waits for it. */
   openGate: Promise<void> | undefined;
+  shutGate: Promise<void> | undefined;
   /** When set, the open client's server does not answer, as after a network cut or a restart. */
   isDropped = false;
   /** Every client `open` made, in order. */
@@ -85,9 +86,9 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
     return client;
   }
 
-  protected shut(native: FakeClient): Promise<void> {
+  protected async shut(native: FakeClient): Promise<void> {
+    await this.shutGate;
     native.isClosed = true;
-    return Promise.resolve();
   }
 
   /** The records, by key; a record whose value is an Error makes the next write throw it. */

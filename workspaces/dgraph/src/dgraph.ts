@@ -1,4 +1,4 @@
-import { transportPolicy, type HookSet } from '@leyyo/core';
+import { DeveloperError, transportPolicy, type HookSet } from '@leyyo/core';
 import {
   GraphAuthenticationError,
   GraphConflictError,
@@ -14,7 +14,7 @@ import {
   type GraphdbSettings,
   type GraphdbHook,
 } from '@leyyo/graphdb';
-import type { DgraphClient } from 'dgraph-js';
+import type { DgraphClient, DgraphClientStub } from 'dgraph-js';
 import { GraphdbDgraphConfig, type GraphdbDgraphOptions } from './config/dgraph.config.ts';
 import { dgraphLibrary } from './dgraph-library.ts';
 import type { DgraphSslMode } from './dgraph-ssl-mode.ts';
@@ -51,6 +51,8 @@ const RECORD_VALUE = 'leyyo.record.value';
 
 /** The gRPC status UNKNOWN, which Dgraph gives most of its errors. */
 const UNKNOWN = 2;
+
+type DgraphCallOptions = NonNullable<Parameters<DgraphClientStub['checkVersion']>[2]>;
 
 /**
  * Messages of Dgraph, which gives most of its errors the status UNKNOWN; read only for that status
@@ -110,26 +112,67 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
    * Loads dgraph-js (an application whose connection never opens never loads it), opens the client
    * and checks that the server answers.
    */
-  protected async open(): Promise<DgraphClient> {
+  protected async open(signal?: AbortSignal): Promise<DgraphClient> {
+    signal?.throwIfAborted();
     const dgraph = await dgraphLibrary.load();
+    signal?.throwIfAborted();
     const graph = this.resolved();
-    const client = await dgraph.open(this._urlOf(graph));
-    try {
-      // The credentials go to the login as they are: dgraph-js reads them from its connection
-      // string without decoding, so a user or a password with `@ : / %` would arrive encoded.
-      // Each call of the open has the query ceiling as its deadline, so an open that never gets
-      // an answer ends and its client is closed here, never left behind.
-      if (graph.user !== undefined) {
-        await client
-          .anyClient()
-          .login(graph.user, graph.password ?? '', undefined, undefined, this._callOptions());
+    const { url, urlLogin } = this._connectionOf(graph);
+    const client = await dgraph.open(url);
+    let isClosed = false;
+    const close = (): void => {
+      if (!isClosed) {
+        isClosed = true;
+        client.close();
       }
-      await client.anyClient().checkVersion(new dgraph.Check(), undefined, this._callOptions());
+    };
+    let cancelRequest: (() => void) | undefined;
+    const onAbort = (): void => {
+      cancelRequest?.();
+      close();
+    };
+    const openOptions = (): DgraphCallOptions | undefined => {
+      if (signal === undefined) {
+        return this._callOptions();
+      }
+      return {
+        ...this._callOptions(),
+        interceptors: [
+          (options, nextCall) => {
+            const call = new dgraph.grpc.InterceptingCall(nextCall(options));
+            cancelRequest = () => {
+              call.cancelWithStatus(
+                dgraph.grpc.status.CANCELLED,
+                'Dgraph connection opening was cancelled',
+              );
+            };
+            return call;
+          },
+        ],
+      };
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      signal?.throwIfAborted();
+      const stub = client.anyClient();
+      if (urlLogin !== undefined) {
+        await stub.login(urlLogin.user, urlLogin.password, undefined, undefined, openOptions());
+      }
+      signal?.throwIfAborted();
+      if (graph.user !== undefined) {
+        // Preserve the explicit credentials as supplied, including URL metacharacters.
+        await stub.login(graph.user, graph.password ?? '', undefined, undefined, openOptions());
+      }
+      signal?.throwIfAborted();
+      await stub.checkVersion(new dgraph.Check(), undefined, openOptions());
+      signal?.throwIfAborted();
+      return client;
     } catch (e) {
-      client.close();
+      close();
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
-    return client;
   }
 
   protected shut(native: DgraphClient): Promise<void> {
@@ -303,12 +346,15 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
    * The connection string of dgraph-js: the URL of the options with its TLS mode and keys as
    * query parameters, without the credentials.
    */
-  private _urlOf(graph: GraphdbDgraphOptions): string {
+  private _connectionOf(graph: GraphdbDgraphOptions): {
+    url: string;
+    urlLogin?: { user: string; password: string };
+  } {
     let parsed: URL;
     try {
       parsed = new URL(graph.url);
     } catch {
-      return graph.url;
+      return { url: graph.url };
     }
     // The query parameters of dgraph-js's connection string.
     for (const [key, value] of [
@@ -320,7 +366,21 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
         parsed.searchParams.set(key, value);
       }
     }
+    const urlLogin =
+      parsed.username === '' ? undefined : { user: parsed.username, password: parsed.password };
+    if (urlLogin?.password === '') {
+      throw new DeveloperError(
+        'leyyo.graphdb.dgraph.missing-url-password',
+        'The Dgraph connection URL includes a username without a password',
+        {
+          database: this.name,
+          fix: 'Supply the password in the connection URL or configure user and password separately.',
+        },
+      );
+    }
+    parsed.username = '';
+    parsed.password = '';
     this.warnPoolUnused(graph);
-    return parsed.href;
+    return urlLogin === undefined ? { url: parsed.href } : { url: parsed.href, urlLogin };
   }
 }

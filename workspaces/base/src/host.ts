@@ -7,6 +7,7 @@ import {
   OnBootstrap,
   OnShutdown,
   healthChecks,
+  type HookCall,
 } from '@leyyo/core';
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
 import type { GraphdbBase } from './base.ts';
@@ -62,10 +63,11 @@ export class GraphHost {
    * is logged as a warning.
    */
   @OnShutdown()
-  async close(): Promise<void> {
+  async close(call?: HookCall): Promise<void> {
     connections.stop('graphdb');
     const list = graphs.list();
-    const results = await Promise.allSettled(list.map((d) => d.close()));
+    const budget = call === undefined ? undefined : Math.max(1, Math.floor(call.timeoutMs / 2));
+    const results = await Promise.allSettled(list.map((d) => d.close(budget)));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
         log.warn('A graph connection failed to close', r.reason, { database: list[index]?.name });
