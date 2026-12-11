@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.37 (2026-12-11)
+
+graphdb: follow core
+
 ## 2.0.36 (2026-12-10)
 
 GraphDB: cancel opening probes, bound close by the lifecycle budget, reopen after a given-up close

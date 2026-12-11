@@ -14,10 +14,11 @@ afterEach(async () => {
 });
 
 describe('a connection opened on its first call', () => {
-  test('[graphdb-t164] stays idle at start (UP in its health check without a ping), opens on its first call once for concurrent calls; a wrong config still stops the start', async () => {
+  test('[graphdb-t164] stays idle at start (UP in its health check without a ping while optional; a required one is opened by its check), opens on its first call once for concurrent calls; a wrong config still stops the start', async () => {
     const infra = testTool.infra();
     config.load({ sources: [testTool.source()] });
-    const lazy = FakeDatabase.create('lazy').configure({ url: 'fake://' }).attach();
+    const lazy = FakeDatabase.create('lazy').configure({ url: 'fake://' }).optional().attach();
+    const needed = FakeDatabase.create('needed').configure({ url: 'fake://' }).attach();
     let release: () => void = () => undefined;
     lazy.openGate = new Promise((resolve) => {
       release = resolve;
@@ -31,7 +32,7 @@ describe('a connection opened on its first call', () => {
       assert.equal(lazy.opened.length, 0);
       assert.equal(connections.find('graphdb', 'lazy')?.isIdle, true);
       assert.throws(() => lazy.native, testMatch.error({ code: 'leyyo.graphdb.not-open' }));
-      // The health check of an idle connection is UP and opens nothing.
+      // The health check of an idle optional connection is UP and opens nothing.
       const check = infra.checks.get('graphdb-lazy');
       assert.notEqual(check, undefined);
       const ping = vi.spyOn(lazy, 'ping');
@@ -52,6 +53,15 @@ describe('a connection opened on its first call', () => {
       // Opened, the check runs the ping.
       await check?.check(new AbortController().signal);
       assert.equal(ping.mock.calls.length, 1);
+      // A required connection left idle is opened by its check, so a server that is down reads
+      // DOWN before the first call.
+      assert.equal(needed.opened.length, 0);
+      const neededCheck = infra.checks.get('graphdb-needed');
+      assert.ok(neededCheck !== undefined);
+      // The check resolves (UP) with what the ping gives, nothing.
+      assert.equal(await neededCheck.check(new AbortController().signal), undefined);
+      assert.equal(needed.opened.length, 1);
+      assert.equal(needed.isConnected, true);
     } finally {
       await host.close();
     }

@@ -96,8 +96,9 @@ gremlin) and made no client; concurrent first calls share one open.
   open again on its next call, an optional one is marked down and opened again in the background
   (see "Optional connections"). After shutdown no call opens it again: it fails with
   `GraphUnavailableError`.
-- The health check of a connection that has not opened yet is `UP` (`connection: idle`) without a
-  ping, so readiness does not wait for it and the check never opens it (graphdb-t164).
+- The health check of an optional connection that has not opened yet is `UP`
+  (`connection: idle`) without a ping and never opens it. A required one (the default) is opened by
+  its check, so a server that is down reads `DOWN` before the first call (graphdb-t164).
 - `.native` before the open throws the developer error `leyyo.graphdb.not-open`: await
   `connection.connect()` first, read it after a call, or make the connection eager.
 - The memory graph (`GraphdbMemory`) opens nothing real and loads no library, so it opens at
@@ -246,7 +247,7 @@ Its health check shows `required: false`, and `usedBy` lists the classes that in
 ## Health and metrics
 
 `GraphHost` registers a non-critical health check per connection, `graphdb-<name>` (`ping()`; `UP`
-and idle until the connection opens), in
+and idle until an optional connection opens, while a required one is opened by the check), in
 `healthChecks` of `@leyyo/core`, and `graphdbMetrics` measures the operations through
 `metricFactory` of `@leyyo/core`, creating its metrics at their first use:
 

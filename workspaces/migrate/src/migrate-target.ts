@@ -52,7 +52,7 @@ export class GraphdbMigrateTarget implements MigrateTarget<GraphdbBase> {
 
   /**
    * Holds the lock of the connection while `work` runs, the history read from its record.
-   * @throws {DeveloperError} when the application attached no lock store (`locks.use(...)`).
+   * @throws {DeveloperError} when the application attached no lock store (`LockRecords`, `LockCache` or `locks.attach`).
    */
   locked<T>(work: (session: MigrateSession<GraphdbBase>) => Promise<T>): Promise<T> {
     return migrateLock.hold(
