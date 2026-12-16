@@ -378,7 +378,7 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     const expired = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         pending.catch(() => undefined);
-        reject(new GraphTimeoutError({ database: this.name, op, timeoutMs }));
+        reject(new GraphTimeoutError({ connection: this.name, driver: this.tech, op, timeoutMs }));
       }, timeoutMs);
     });
     try {
@@ -448,8 +448,8 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
         'leyyo.graphdb.no-transactions',
         `The graph of ${this.name} (gremlin) has no transactions`,
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A Gremlin transaction needs a graph that has them (JanusGraph, Neptune, TinkerTransactionGraph); the plain TinkerGraph answers supportsTransactions() with false.',
           fix: 'Run the queries one by one with execute, or serve a graph with transactions (conf/gremlin-server-transaction.yaml of Gremlin Server for TinkerTransactionGraph).',
         },
@@ -534,8 +534,8 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
         'leyyo.graphdb.no-compare-and-set',
         `The graph of ${this.name} (gremlin) cannot write a record atomically`,
         {
-          database: this.name,
-          tech: this.tech,
+          connection: this.name,
+          driver: this.tech,
           key,
           hint: 'setRecordIf reads, compares and writes in one transaction; a graph without transactions (the plain TinkerGraph, JanusGraph without them) could let two processes take the same lease. getRecord still works.',
           fix: 'Serve a graph with transactions (JanusGraph with them, Neptune, TinkerTransactionGraph of conf/gremlin-server-transaction.yaml), or keep the leases in another database.',

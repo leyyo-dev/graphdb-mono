@@ -52,7 +52,8 @@ export class GraphHost {
       name: db.name,
       open: () => db.connect(),
       probe: () => connections.probe(db),
-      unavailable: () => new GraphUnavailableError({ database: db.name, op: 'down' }),
+      unavailable: () =>
+        new GraphUnavailableError({ connection: db.name, driver: db.tech, op: 'down' }),
       direction: db.direction,
       isEager: db.$leyyo.isEager(),
     };

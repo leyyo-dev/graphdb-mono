@@ -239,7 +239,8 @@ export class GraphdbNeptune extends GraphdbBase<
         'leyyo.graphdb.neptune.missing-region',
         'Neptune with IAM authentication needs a region',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'With isIam every request is signed with SigV4, and the signature names the AWS region of the cluster.',
           fix: "Give the region in the options, GraphdbNeptune.configure({ url, isIam: true, region: 'eu-west-1' }), or set GRAPHDB_NEPTUNE_REGION (or AWS_REGION) for the config.",
         },

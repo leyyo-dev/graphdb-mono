@@ -97,15 +97,15 @@ interface StoredEdge {
  * edge it gives is a copy. Errors are the classes of `@leyyo/graphdb`.
  */
 export class MemoryGraph {
-  private readonly _database: string;
+  private readonly _connection: string;
   private readonly _nodes = new Map<string, StoredNode>();
   private readonly _edges = new Map<string, StoredEdge>();
   private readonly _uniques = new Map<string, Set<string>>();
   private _nextId = 0;
 
   /** Takes the name of its connection, for the params of its errors. */
-  constructor(database: string) {
-    this._database = database;
+  constructor(connection: string) {
+    this._connection = connection;
   }
 
   /**
@@ -422,7 +422,8 @@ export class MemoryGraph {
     constraint?: string,
   ): InstanceType<GraphErrorClass> {
     return new cls(message, {
-      database: this._database,
+      connection: this._connection,
+      driver: 'memory',
       op,
       ...(constraint === undefined ? {} : { constraint }),
     });
@@ -475,7 +476,7 @@ export class GraphdbMemory extends GraphdbBase<MemoryGraph, GraphdbMemoryOptions
   override async ping(): Promise<void> {
     await this.openOnFirstUse();
     if (!this.isConnected) {
-      throw new GraphUnavailableError({ database: this.name, op: 'ping' });
+      throw new GraphUnavailableError({ connection: this.name, driver: this.tech, op: 'ping' });
     }
   }
 
@@ -494,7 +495,8 @@ export class GraphdbMemory extends GraphdbBase<MemoryGraph, GraphdbMemoryOptions
         'leyyo.graphdb.memory.no-query',
         'The memory graph runs no query language; use its native MemoryGraph',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'GraphdbMemory stands in for a graph database in tests; it keeps nodes and edges in memory and parses no query language.',
           fix: 'Use its native MemoryGraph in the test (db.native), or run the test against a driver with a server, e.g. GraphdbNeo4j.configure({ url, user, password }).',
         },

@@ -55,7 +55,7 @@ describe('host', () => {
     const error = await testTool.rejectionOf(new GraphHost().connect());
     assert.ok(error instanceof GraphDatabaseError);
     testMatch.like(error.params, {
-      database: 'broken',
+      connection: 'broken',
       op: 'connect',
     });
   });
@@ -86,7 +86,7 @@ describe('host', () => {
     });
     const error = await testTool.rejectionOf(db.connect());
     assert.ok(error instanceof GraphTimeoutError);
-    testMatch.like(error.params, { database: 'stuck', op: 'connect' });
+    testMatch.like(error.params, { connection: 'stuck', op: 'connect' });
     assert.equal(db.isConnected, false);
     release();
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -200,7 +200,7 @@ describe('host', () => {
     const two = FakeDatabase.create('two').configure(URL).attach();
     const host = new GraphHost();
     await host.connect();
-    const broken = new GraphDatabaseError({ database: 'one', op: 'close' });
+    const broken = new GraphDatabaseError({ connection: 'one', op: 'close' });
     vi.spyOn(one, 'close').mockRejectedValue(broken);
     const warn = vi.fn();
     vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
@@ -248,7 +248,7 @@ describe('execute and errors', () => {
     const error = await testTool.rejectionOf(db.execute('CREATE'));
     assert.ok(error instanceof GraphConstraintError);
     testMatch.like(error.params, {
-      database: 'main',
+      connection: 'main',
       op: 'execute',
       constraint: 'uq_id',
     });
@@ -265,7 +265,7 @@ describe('execute and errors', () => {
   test('[graphdb-t67] an unknown error is GraphDatabaseError; an error of the platform stays', () => {
     const db = FakeDatabase.create().configure(URL).attach();
     assert.ok(db.mapError(fakeLibraryError('other')) instanceof GraphDatabaseError);
-    const own = new GraphUnavailableError({ database: 'x', op: 'y' });
+    const own = new GraphUnavailableError({ connection: 'x', op: 'y' });
     assert.equal(db.mapError(own), own);
   });
 

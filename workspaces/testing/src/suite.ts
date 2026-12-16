@@ -129,7 +129,8 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
         );
         assert.ok(error instanceof GraphQueryError);
         testMatch.like(error.params, {
-          database: db.name,
+          connection: db.name,
+          driver: db.tech,
           op: 'execute',
         });
       },

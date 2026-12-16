@@ -219,7 +219,7 @@ the original error is the `cause`, no class carries a code (`err.1.1`).
 - Only `GraphUnavailableError` marks an optional connection down (`connections.report` of
   `@leyyo/core` looks at `ServiceUnavailableError`); a refused grant, a timed-out or a throttled
   query fails that call only (2026-11-14, decision 13).
-- Params: `database` (the connection name), `op` (`execute`, `connect`, `close` or what the caller
+- Params: `connection` (the connection name), `driver` (its `tech`), `op` (`execute`, `connect`, `close` or what the caller
   gives `mapError`), and `constraint` when the library tells it. Never the query parameters.
 - Setup mistakes are `DeveloperError`s with `leyyo.graphdb.*` keys; their texts are in
   `src/assets/i18n/en.json` (`txt`).

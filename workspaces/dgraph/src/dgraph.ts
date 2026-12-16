@@ -373,7 +373,8 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
         'leyyo.graphdb.dgraph.missing-url-password',
         'The Dgraph connection URL includes a username without a password',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           fix: 'Supply the password in the connection URL or configure user and password separately.',
         },
       );

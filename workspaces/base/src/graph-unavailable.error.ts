@@ -6,6 +6,6 @@ import { FQN } from './namespace.ts';
  * retrying later may help. The only class that marks an optional connection down (503).
  */
 @ErrorDef(FQN, {
-  message: 'Graph database {{database}} is unavailable ({{op}})',
+  message: 'Graph database {{connection}} is unavailable ({{op}})',
 })
 export class GraphUnavailableError extends ServiceUnavailableError {}

@@ -8,6 +8,6 @@ import { FQN } from './namespace.ts';
  * never 504 or 503). The connection stays up.
  */
 @ErrorDef(FQN, {
-  message: 'Graph database {{database}} refused the operation: a limit was reached ({{op}})',
+  message: 'Graph database {{connection}} refused the operation: a limit was reached ({{op}})',
 })
 export class GraphQuotaError extends TooManyRequestsError {}

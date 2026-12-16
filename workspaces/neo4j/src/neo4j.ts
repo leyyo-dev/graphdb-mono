@@ -302,7 +302,7 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     const expired = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         pending.catch(() => undefined);
-        reject(new GraphTimeoutError({ database: this.name, op, timeoutMs }));
+        reject(new GraphTimeoutError({ connection: this.name, driver: this.tech, op, timeoutMs }));
         // A throw in a timer would end the process; giving up is best effort.
         try {
           this._giveUp(native, op);

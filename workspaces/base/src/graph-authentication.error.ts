@@ -6,6 +6,6 @@ import { FQN } from './namespace.ts';
  * a problem of the setup (500), not of the connection, so it never marks the connection down.
  */
 @ErrorDef(FQN, {
-  message: 'Graph database {{database}} refused the credentials or a grant ({{op}})',
+  message: 'Graph database {{connection}} refused the credentials or a grant ({{op}})',
 })
 export class GraphAuthenticationError extends BaseError {}

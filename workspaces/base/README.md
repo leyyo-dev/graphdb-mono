@@ -355,16 +355,16 @@ or persistence: the graph lives as long as the connection object.
 
 The error classes the package defines.
 
-| Error                      | Extends                   | Message                                                                         |
-| -------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `GraphAuthenticationError` | `BaseError`               | Graph database {{database}} refused the credentials or a grant ({{op}})         |
-| `GraphConflictError`       | `ConflictError`           | Graph database {{database}} stopped the query for a conflict ({{op}})           |
-| `GraphConstraintError`     | `ConflictError`           | Graph database {{database}} rejected the query: a constraint failed ({{op}})    |
-| `GraphDatabaseError`       | `BaseError`               | Graph database {{database}} failed ({{op}})                                     |
-| `GraphQueryError`          | `BaseError`               | Graph database {{database}} could not run the query ({{op}})                    |
-| `GraphQuotaError`          | `TooManyRequestsError`    | Graph database {{database}} refused the operation: a limit was reached ({{op}}) |
-| `GraphTimeoutError`        | `GatewayTimeoutError`     | Graph database {{database}} did not finish the operation in time ({{op}})       |
-| `GraphUnavailableError`    | `ServiceUnavailableError` | Graph database {{database}} is unavailable ({{op}})                             |
+| Error                      | Extends                   | Message                                                                           |
+| -------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
+| `GraphAuthenticationError` | `BaseError`               | Graph database {{connection}} refused the credentials or a grant ({{op}})         |
+| `GraphConflictError`       | `ConflictError`           | Graph database {{connection}} stopped the query for a conflict ({{op}})           |
+| `GraphConstraintError`     | `ConflictError`           | Graph database {{connection}} rejected the query: a constraint failed ({{op}})    |
+| `GraphDatabaseError`       | `BaseError`               | Graph database {{connection}} failed ({{op}})                                     |
+| `GraphQueryError`          | `BaseError`               | Graph database {{connection}} could not run the query ({{op}})                    |
+| `GraphQuotaError`          | `TooManyRequestsError`    | Graph database {{connection}} refused the operation: a limit was reached ({{op}}) |
+| `GraphTimeoutError`        | `GatewayTimeoutError`     | Graph database {{connection}} did not finish the operation in time ({{op}})       |
+| `GraphUnavailableError`    | `ServiceUnavailableError` | Graph database {{connection}} is unavailable ({{op}})                             |
 
 ## Developer error codes
 

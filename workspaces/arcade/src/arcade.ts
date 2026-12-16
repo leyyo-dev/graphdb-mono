@@ -106,7 +106,8 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
           'leyyo.graphdb.arcade.unknown-language',
           'An unknown language of ArcadeDB',
           {
-            database: this.name,
+            connection: this.name,
+            driver: this.tech,
             language,
             hint: `execute runs in one language of ArcadeDB's HTTP API: ${ArcadeLanguageItems.join(', ')}.`,
             fix: "Give one of them in the options, e.g. GraphdbArcade.configure({ url, database, user, password, language: 'cypher' }), or leave it out for sql.",

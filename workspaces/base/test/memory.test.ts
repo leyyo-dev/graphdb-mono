@@ -181,7 +181,7 @@ describe('memory graph', () => {
     const error = testTool.errorOf(() => graph.addNode('Person', { email: 'a@x' }));
     assert.ok(error instanceof GraphConstraintError);
     testMatch.like(error.params, {
-      database: 'social',
+      connection: 'social',
       op: 'add-node',
       constraint: 'Person.email',
     });

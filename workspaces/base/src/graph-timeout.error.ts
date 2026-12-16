@@ -6,6 +6,6 @@ import { FQN } from './namespace.ts';
  * timed out. Retrying later may help (504); the connection stays up.
  */
 @ErrorDef(FQN, {
-  message: 'Graph database {{database}} did not finish the operation in time ({{op}})',
+  message: 'Graph database {{connection}} did not finish the operation in time ({{op}})',
 })
 export class GraphTimeoutError extends GatewayTimeoutError {}

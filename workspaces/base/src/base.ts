@@ -335,8 +335,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       'leyyo.graphdb.unsupported-scope',
       `${driver} (${this.name}) does not run with the connection scope ${scope}`,
       {
-        database: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         scope,
         scopes: [...this.connectionScopes],
         hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
@@ -376,8 +376,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       'leyyo.graphdb.eager-request',
       `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
       {
-        database: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         given,
         hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
         fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset GRAPHDB_EAGER and GRAPHDB_<DRIVER>_EAGER, or use connectionScope process.`,
@@ -402,7 +402,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       'leyyo.graphdb.invalid-option',
       'A limit of a graph connection is a whole number from 0 to its maximum',
       {
-        database: this.name,
+        connection: this.name,
+        driver: this.tech,
         field,
         value: typeof value === 'number' ? String(value) : typeof value,
         max,
@@ -488,7 +489,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
         'leyyo.graphdb.not-open',
         'The native client exists once the connection is open',
         {
-          database: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The client of the library is created when the connection opens: on its first call, or at bootstrap (GraphHost) for an eager one; before that there is none.',
           fix: `Await connect() of the "${this.name}" connection before reading native, read it after a call, or open it at start with .configure({ eager: true }) (GRAPHDB_<DRIVER>_EAGER=true, GRAPHDB_EAGER=true).`,
         },
@@ -545,7 +547,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    */
   async connect(): Promise<void> {
     if (this._closing !== undefined || this._shutting !== undefined) {
-      throw new GraphUnavailableError({ database: this.name, op: 'connect' });
+      throw new GraphUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' });
     }
     if (this._native !== undefined) {
       return;
@@ -607,7 +609,9 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       driverAbort.abort(error);
     };
     const cancelOpen = (): void => {
-      expire(new GraphUnavailableError({ database: this.name, op: 'connect' }));
+      expire(
+        new GraphUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+      );
     };
     const opening = this.open(driverAbort.signal);
     signal.addEventListener('abort', cancelOpen, { once: true });
@@ -616,7 +620,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     }
     if (timeoutMs !== undefined) {
       timer = setTimeout(() => {
-        expire(new GraphTimeoutError({ database: this.name, op: 'connect' }));
+        expire(new GraphTimeoutError({ connection: this.name, driver: this.tech, op: 'connect' }));
       }, timeoutMs);
     }
     // A client that arrives after the ceiling is closed; a late failure has nobody to tell.
@@ -787,7 +791,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   private async _recordNative(op: GraphOperation): Promise<N> {
     const native = this._native;
     if (native === undefined) {
-      throw new GraphUnavailableError({ database: this.name, op });
+      throw new GraphUnavailableError({ connection: this.name, driver: this.tech, op });
     }
     if (this._recordsReady !== native) {
       try {
@@ -807,7 +811,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   private _checkRecordKey(key: string): void {
     if (!/^[A-Za-z0-9:._-]{1,200}$/.test(key)) {
       throw new DeveloperError('leyyo.graphdb.invalid-record-key', `Invalid record key: ${key}`, {
-        database: this.name,
+        connection: this.name,
+        driver: this.tech,
         key,
         hint: 'A record key is kept as a property of a node or a document key in every database, so it is plain text: letters, digits and :._- only.',
         fix: "Give a key such as 'lease:migrate' or 'history'.",
@@ -841,15 +846,21 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       async () => {
         const native = this._native;
         if (native === undefined) {
-          throw fail(new GraphUnavailableError({ database: this.name, op: 'transaction' }));
+          throw fail(
+            new GraphUnavailableError({
+              connection: this.name,
+              driver: this.tech,
+              op: 'transaction',
+            }),
+          );
         }
         if (this.begin === undefined) {
           throw new DeveloperError(
             'leyyo.graphdb.no-transactions',
             `${this.tech} (${this.name}) runs no transactions`,
             {
-              database: this.name,
-              tech: this.tech,
+              connection: this.name,
+              driver: this.tech,
               hint: 'The database, or the way the driver talks to it, has no transaction that spans several queries.',
               fix: 'Run the queries one by one with execute, or write them as one query; use a database with transactions when they must be all or nothing.',
             },
@@ -869,7 +880,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
                 'leyyo.graphdb.transaction-ended',
                 `A query ran after the transaction of ${this.name} ended`,
                 {
-                  database: this.name,
+                  connection: this.name,
+                  driver: this.tech,
                   hint: 'A transaction ends when its work ends: it is committed or rolled back then, and runs nothing more.',
                   fix: 'Await every tx.execute inside the work of transaction(...), and never keep tx for later.',
                 },
@@ -929,7 +941,8 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     const cls = transport ?? this.errorClassOf(e) ?? GraphDatabaseError;
     const constraint = this.constraintOf(e);
     return cls.from(e, {
-      database: this.name,
+      connection: this.name,
+      driver: this.tech,
       op,
       ...(constraint === undefined ? {} : { constraint }),
     });
@@ -992,7 +1005,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   ): Promise<GraphResult<R>> {
     const native = this._native;
     if (native === undefined) {
-      throw new GraphUnavailableError({ database: this.name, op });
+      throw new GraphUnavailableError({ connection: this.name, driver: this.tech, op });
     }
     try {
       return { rows: await this.run<R>(native, query, params) };
