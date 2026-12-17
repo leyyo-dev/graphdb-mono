@@ -66,7 +66,8 @@ export class GraphHost {
   @OnShutdown()
   async close(call?: HookCall): Promise<void> {
     connections.stop('graphdb');
-    const list = graphs.list();
+    // A close builds nothing: a setup left without .attach() was never started.
+    const list = graphs.$leyyo.attached();
     const budget = call === undefined ? undefined : Math.max(1, Math.floor(call.timeoutMs / 2));
     const results = await Promise.allSettled(list.map((d) => d.close(budget)));
     results.forEach((r, index) => {
