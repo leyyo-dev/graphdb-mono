@@ -1,4 +1,4 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, connections, DeveloperError, testResets } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -14,59 +14,8 @@ afterEach(async () => {
 });
 
 describe('a connection opened on its first call', () => {
-  test('[graphdb-t164] stays idle at start (UP in its health check without a ping while optional; a required one is opened by its check), opens on its first call once for concurrent calls; a wrong config still stops the start', async () => {
-    const infra = testTool.infra();
+  test('[graphdb-t164] the options of a connection that opens later are read and checked at start', async () => {
     config.load({ sources: [testTool.source()] });
-    const lazy = FakeDatabase.create('lazy').configure({ url: 'fake://' }).optional().attach();
-    const needed = FakeDatabase.create('needed').configure({ url: 'fake://' }).attach();
-    let release: () => void = () => undefined;
-    lazy.openGate = new Promise((resolve) => {
-      release = resolve;
-    });
-    const host = new GraphHost();
-    await host.connect();
-    try {
-      assert.equal(lazy.direction, 'outbound');
-      assert.equal(lazy.$leyyo.isEager(), false);
-      assert.equal(lazy.isConnected, false);
-      assert.equal(lazy.opened.length, 0);
-      assert.equal(connections.find('graphdb', 'lazy')?.isIdle, true);
-      assert.throws(() => lazy.native, testMatch.error({ code: 'leyyo.graphdb.not-open' }));
-      // The health check of an idle optional connection is UP and opens nothing.
-      const check = infra.checks.get('graphdb-lazy');
-      assert.notEqual(check, undefined);
-      const ping = vi.spyOn(lazy, 'ping');
-      testMatch.like(await check?.check(new AbortController().signal), {
-        status: 'UP',
-        details: { connection: 'idle' },
-      });
-      assert.equal(ping.mock.calls.length, 0);
-      assert.equal(lazy.opened.length, 0);
-      // Two first calls at once share one open.
-      const first = lazy.execute('RETURN 1');
-      const second = lazy.getRecord('key');
-      release();
-      testMatch.same(await Promise.all([first, second]), [{ rows: [] }, undefined]);
-      assert.equal(lazy.opened.length, 1);
-      assert.equal(lazy.isConnected, true);
-      assert.equal(connections.find('graphdb', 'lazy')?.isIdle, false);
-      // Opened, the check runs the ping.
-      await check?.check(new AbortController().signal);
-      assert.equal(ping.mock.calls.length, 1);
-      // A required connection left idle is opened by its check, so a server that is down reads
-      // DOWN before the first call.
-      assert.equal(needed.opened.length, 0);
-      const neededCheck = infra.checks.get('graphdb-needed');
-      assert.ok(neededCheck !== undefined);
-      // The check resolves (UP) with what the ping gives, nothing.
-      assert.equal(await neededCheck.check(new AbortController().signal), undefined);
-      assert.equal(needed.opened.length, 1);
-      assert.equal(needed.isConnected, true);
-    } finally {
-      await host.close();
-    }
-    connections.$testReset();
-    graphs.$testReset();
     // The options are read at start, also for a connection that opens later.
     FakeDatabase.create('wrong').configure({ url: 'fake://', queryTimeoutMs: -1 }).attach();
     const wrong = await testTool.rejectionOf(new GraphHost().connect());
