@@ -51,6 +51,14 @@ export class GraphdbMigrateTarget implements MigrateTarget<GraphdbBase> {
   }
 
   /**
+   * The history without the lock, read from its record; an empty list while it is missing, which
+   * it never writes.
+   */
+  async applied(): Promise<readonly MigrateHistoryRow[]> {
+    return this._rowsOf((await this._history()).entries);
+  }
+
+  /**
    * Holds the lock of the connection while `work` runs, the history read from its record.
    * @throws {DeveloperError} when the application attached no lock store (`LockRecords`, `LockCache` or `locks.attach`).
    */

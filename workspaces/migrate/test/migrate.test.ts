@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { strict as assert } from 'node:assert';
-import { config, connections, packageAssets, tasks, type DeveloperError } from '@leyyo/core';
+import {
+  config,
+  connections,
+  Logger,
+  packageAssets,
+  tasks,
+  type DeveloperError,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { GraphHost, graphs, type GraphdbBase } from '@leyyo/graphdb';
 import { GraphdbMemory } from '@leyyo/graphdb/testing';
@@ -16,6 +23,7 @@ import {
   GRAPHDB_MIGRATE_HISTORY_KEY,
   graphdbMigrate,
   GraphdbMigrateHost,
+  GraphdbMigrateTarget,
   graphdbMigrations,
   graphdbSeeds,
   statementSplitter,
@@ -163,6 +171,8 @@ describe.skipIf(neo4j['url'] === undefined)('Neo4j', () => {
           await d.execute(`MERGE (b:${label} {id: 'urban'}) SET b.name = 'Urban'`);
         },
       });
+      // The check reads a missing history as empty, without the lock.
+      testMatch.same(await new GraphdbMigrateTarget(db).applied(), []);
       const [report] = await graphdbMigrate.migrate(['--neo4j', name]);
       testMatch.same(
         report?.applied.map((a) => a.name),
@@ -170,6 +180,10 @@ describe.skipIf(neo4j['url'] === undefined)('Neo4j', () => {
       );
       const { rows } = await db.execute<{ n: unknown }>(`MATCH (b:${label}) RETURN count(b) AS n`);
       assert.equal(Number(rows[0]?.n), 2);
+      testMatch.same((await new GraphdbMigrateTarget(db).applied()).map((r) => r.name).sort(), [
+        'brands',
+        'second-brand',
+      ]);
       write(`migrations/neo4j/${name}/V001__brands.cypher`, `${v1}// changed\n`);
       const error = await testTool.rejectionOf(graphdbMigrate.migrate(['--neo4j', name]));
       assert.equal((error as DeveloperError).code, 'leyyo.migrate.changed-checksum');
@@ -216,7 +230,57 @@ describe('a history written by another runner', () => {
 });
 
 describe('the migrations at start', () => {
-  test('[graphdb-t167] GRAPHDB_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it, leaves them idle', async () => {
+  test('[graphdb-t215] without GRAPHDB_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks; a missing history stays missing', async () => {
+    const db = await memory();
+    const ran: string[] = [];
+    brandsMigration(ran);
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    try {
+      // No history yet: nothing to warn about, nothing applied, nothing written.
+      await new GraphdbMigrateHost().migrate();
+      testMatch.same(ran, []);
+      assert.equal(warn.mock.calls.length, 0);
+      testMatch.same(await new GraphdbMigrateTarget(db).applied(), []);
+      assert.equal(await db.getRecord(GRAPHDB_MIGRATE_HISTORY_KEY), undefined);
+      brandsMigration(ran, 2);
+      await graphdbMigrate.migrate();
+      // A pod of an older image knows step 1 only; another pod holds the lock, which the check
+      // does not wait for.
+      graphdbMigrations.$testReset();
+      brandsMigration(ran);
+      await locks.tryAcquire('migrate:memory/main', { leaseMs: 90_000 });
+      await new GraphdbMigrateHost().migrate();
+      assert.equal(warn.mock.calls[0]?.[0], 'The history has steps the code does not');
+      testMatch.like(warn.mock.calls[0][1], {
+        area: 'graphdb',
+        tech: 'memory',
+        connection: 'main',
+        versions: [2],
+        latest: 1,
+      });
+      testMatch.same(
+        (await graphdbMigrate.check()).map((c) => [c.connection, c.unknown.map((r) => r.name)]),
+        [['main', ['brands-2']]],
+      );
+      // Turned off, nothing is read.
+      config.$testReset();
+      config.load({
+        sources: [
+          testTool.source({ DEPLOY_ENV: 'test', GRAPHDB_MIGRATE_SHOULD_CHECK: 'false' }, 'env'),
+        ],
+      });
+      warn.mockClear();
+      await new GraphdbMigrateHost().migrate();
+      assert.equal(warn.mock.calls.length, 0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  test('[graphdb-t167] GRAPHDB_MIGRATE_ON_START opens the connections with steps; one without steps, or a start without it and without the check, leaves them idle', async () => {
     const ran: string[] = [];
     brandsMigration(ran);
     config.$testReset();
@@ -236,7 +300,13 @@ describe('the migrations at start', () => {
     connections.$testReset();
     graphs.$testReset();
     config.$testReset();
-    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'test' }, 'env')] });
+    // Without it and without the check, which reads the history and so opens the connection,
+    // they stay idle.
+    config.load({
+      sources: [
+        testTool.source({ DEPLOY_ENV: 'test', GRAPHDB_MIGRATE_SHOULD_CHECK: 'false' }, 'env'),
+      ],
+    });
     const idle = GraphdbMemory.create().configure({ eager: false }).attach();
     await new GraphHost().connect();
     await new GraphdbMigrateHost().migrate();

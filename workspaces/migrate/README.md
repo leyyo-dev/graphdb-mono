@@ -98,20 +98,30 @@ graphdbMigrations.define({
 
 ## Running
 
-| How                         | What                                                                  |
-| --------------------------- | --------------------------------------------------------------------- |
-| `leyyo run graphdb.migrate` | the migrations of every attached connection (`leyyo migrate graphdb`) |
-| `leyyo run graphdb.seed`    | the seeds of `DEPLOY_ENV`                                             |
-| `... --neo4j`               | only the Neo4j connection `main`; `--<tech> [name]` may repeat        |
-| `GRAPHDB_MIGRATE_ON_START`  | migrations at start (`leyyo start --migrate`), off by default         |
-| `GRAPHDB_SEED_ON_START`     | seeds at start (`leyyo start --seed`), off by default                 |
-| `graphdbMigrate.migrate()`  | the same from code; `.seed(...)`                                      |
+| How                            | What                                                                                |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| `leyyo run graphdb.migrate`    | the migrations of every attached connection (`leyyo migrate graphdb`)               |
+| `leyyo run graphdb.seed`       | the seeds of `DEPLOY_ENV`                                                           |
+| `... --neo4j`                  | only the Neo4j connection `main`; `--<tech> [name]` may repeat                      |
+| `GRAPHDB_MIGRATE_ON_START`     | migrations at start (`leyyo start --migrate`), off by default                       |
+| `GRAPHDB_SEED_ON_START`        | seeds at start (`leyyo start --seed`), off by default                               |
+| `GRAPHDB_MIGRATE_SHOULD_CHECK` | with `GRAPHDB_MIGRATE_ON_START` off, a check of the history at start, on by default |
+| `graphdbMigrate.migrate()`     | the same from code; `.seed(...)`                                                    |
 
 At start, the migrations run at bootstrap right after `GraphHost` has checked the config of the
 connections and opened the eager ones, and the seeds at the end of bootstrap; both before the ready
 stage. They open only the connections they have steps for: a connection left for its first call
 (`@leyyo/graphdb`, "When a connection opens") that has no migration or seed stays closed and opens
 on its first call later. A connection that cannot open, or a failing step, stops the start.
+
+Where the migrations do not run at start (`GRAPHDB_MIGRATE_ON_START` off, and not a task),
+`GraphdbMigrateHost` checks them instead (`GRAPHDB_MIGRATE_SHOULD_CHECK`, on by default;
+`graphdbMigrate.check()` from code): it reads the history of every connection that has migrations without
+the lock, its record, and logs the warning `The history has steps the code does not` (with `versions`
+and the code's `latest`) when the history holds a step the code lacks, so a pod of an older image
+says its schema is ahead of it (graphdb-t215 in memory, graphdb-t126 on Neo4j). It never creates the history: a missing one reads as
+empty. A history that cannot be read is logged at `debug`. The check opens such a connection at
+start, as the migrations would; turn it off where a connection must stay closed until its first call.
 
 ## Testing
 

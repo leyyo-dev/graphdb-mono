@@ -331,13 +331,15 @@ on `@leyyo/lock` (`migrateLock`), `leyyo migrate graphdb --neo4j`, `GRAPHDB_MIGR
 At start they open only the connections they have steps for.
 
 **What it brings.** The rules of the SQL, document and wide column migrations, one engine
-(`@leyyo/migrate`); constraints and indexes shipped with the code on seven databases.
+(`@leyyo/migrate`); constraints and indexes shipped with the code on seven databases. A pod that
+does not run them reads the history at start without the lock and warns when it holds a step the
+code lacks (a pod of an older image on a newer schema; 2026-12-18, `GRAPHDB_MIGRATE_SHOULD_CHECK`).
 
 **Why it is shaped this way.** Files in each database's own language (the user, 2026-11-20): a
 common format would be a language of its own. The history (and the lease it had until 2026-12-02) needed an
 atomic write the base did not have, so every driver got one in its own language.
 
-**graphdb-u20**
+**graphdb-u20** graphdb-t215
 
 ## A graph connection that opens on its first call (2026-11-27)
 
