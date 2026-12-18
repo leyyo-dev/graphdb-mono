@@ -32,7 +32,14 @@ export { GraphTimeoutError } from './graph-timeout.error.ts';
 export { GraphUnavailableError } from './graph-unavailable.error.ts';
 export type { GraphErrorClass } from './base.ts';
 export { GraphHost } from './host.ts';
-export { GraphHttp, graphHttp, type GraphHttpAnswer, type GraphHttpRequest } from './http.ts';
+export {
+  graphHttp,
+  type GraphHttp,
+  type GraphHttpAnswer,
+  type GraphHttpClient,
+  type GraphHttpClientOptions,
+  type GraphHttpRequest,
+} from './http.ts';
 export type { GraphdbHook } from './hooks.ts';
 export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export { InjectGraph } from './inject.ts';

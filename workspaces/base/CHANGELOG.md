@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.42 (2026-12-18)
+
+graphdb: ArcadeDB and Neptune send through HttpClient of @leyyo/http (graphdb-207)
+
 ## 2.0.41 (2026-12-18)
 
 Move the pool onto core's dataSourcePools (common-1980)

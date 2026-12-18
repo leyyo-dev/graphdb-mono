@@ -294,21 +294,28 @@ options?)` attaches a `GraphdbHook` (`= SourceHook`) or a transport; the base te
     package; never a 504 and never a 503. Before, it was `GraphTimeoutError` (504). A timeout stays
     `GraphTimeoutError`; neither marks a connection down. A failed DNS lookup (`EAI_AGAIN`) is a
     network failure like a refused connection (`GraphUnavailableError`).
-14. **HTTP through `@leyyo/http`** (the user, 2026-11-16; breaking). `graphHttp` sends the
-    requests of ArcadeDB and Neptune through the provider of the `http-client` area that the
-    application attached (`htp.2.2`: no `fetch`), not through `HttpClient` itself: `HttpClient`
-    reserves `Authorization` (`htp.5.2`), so it cannot carry the SigV4 signature of Neptune, and it
-    turns an error status into an `HttpError`, while the drivers map the vendor's own answer
-    (Neptune's `code`, ArcadeDB's `exception`) to the error classes of `@leyyo/graphdb`. The
-    provider takes the signed headers as they are. `graphHttp` keeps the deadline over the headers
-    and the body (the query timeout, else the provider's, else none) and reads answers without a
-    size limit unless the provider has one. A timeout of the provider is `GraphTimeoutError`, a
-    failed, broken or canceled connection `GraphUnavailableError` (`graphHttp.errorClassOf`, used
-    by `GraphdbBase.mapError`). Without a provider `leyyo.graphdb.http.missing-provider` (a
-    `DeveloperError` with the fix) is thrown. `@leyyo/http` is an optional peer of the base (loaded
-    on the first request only) and a peer of the ArcadeDB and Neptune drivers. A request signer
-    (or another `Authorization` scheme) and a raw answer of an error status in `HttpClient` would
-    let `graphHttp` move onto it; they are gaps of `@leyyo/http` (`htp.3.5`).
+14. **HTTP through `@leyyo/http`** (the user, 2026-11-16; breaking; onto `HttpClient` 2026-12-18,
+    graphdb-207). `graphHttp.client(...)` gives each ArcadeDB and Neptune connection an
+    `HttpClient` of `@leyyo/http` (`htp.2.2`: no `fetch`), made on its first request, on the
+    provider of the `http-client` area that the application attached. Until 2026-12-18 it sent
+    through the provider itself, since `HttpClient` reserved `Authorization` and turned every error
+    status into an `HttpError`; `@leyyo/http` 2.0.64 closed both gaps (http-10): `basicAuth` carries
+    ArcadeDB's user, `signer` Neptune's SigV4 (`awsCredentials.signerOf` of `@leyyo/cloud-aws`, on
+    `awsSigV4Signer` of `@leyyo/http-signers`), and `shouldReturnErrorStatus` gives the error answer
+    back, so the drivers map the vendor's own answer (Neptune's `code`, ArcadeDB's `exception`) to
+    the error classes of `@leyyo/graphdb` (htp.6.2, htp.6.4: only the class decides afterwards).
+    The client is `external` (no context to the database), never retries (every request is a
+    `POST`) and has no circuit. `graphHttp` reads the answer with `stream` and parses it itself:
+    `HttpClient` parses JSON with `JSON.parse`, which rounds integers beyond 2^53, while the
+    drivers give them as decimal strings like the neo4j driver. So `graphHttp` keeps its deadline
+    over the headers and the body (the query timeout, else the provider's, else none; `stream`'s
+    own `timeoutMs` holds the headers only) and reads answers without a size limit unless the
+    provider has one. A timeout is `GraphTimeoutError`, a failed, broken or canceled connection
+    `GraphUnavailableError` (`graphHttp.errorClassOf`, used by `GraphdbBase.mapError`). Without a
+    provider `leyyo.graphdb.http.missing-provider` (a `DeveloperError` with the fix) is thrown.
+    `@leyyo/http` is an optional peer of the base (loaded on the first request only) and a peer of
+    the ArcadeDB and Neptune drivers. The client takes the connection's `insecure` too, so the
+    transport policy lists an exception for the connection and one for its client.
 15. **Open on the first call** (2026-11-27, broker-308). A connection opens on its first call
     unless it is eager, the drivers load their library with `await import(...)` when it opens, and
     each driver re-exports its library from its `/sdk` entry only (section 12).

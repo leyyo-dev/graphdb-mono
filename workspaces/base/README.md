@@ -292,10 +292,20 @@ means for its schemes and options.
 
 What drivers share lives in the base: `warnOverridden(native, leyyo)` and `warnPoolUnused(options)`
 of `GraphdbBase` log the settings a driver takes over from `.native(...)` or does not use, and
-`graphHttp.post(...)` sends the JSON requests of a driver whose client speaks HTTP itself
-(ArcadeDB, Neptune) through the provider of the `http-client` area of `@leyyo/http`: timeout, body
-read and errors mapped in one place. A timeout of the provider (`HttpClientTimeoutError`) is
-`GraphTimeoutError`, a failed or broken connection `GraphUnavailableError`.
+`graphHttp.client({ name, baseUrl, insecure, basicAuth, signer, timeoutMs }).post({ path, headers,
+body, signal, mapError, failureOf })` sends the JSON requests of a driver whose client speaks HTTP
+itself (ArcadeDB, Neptune) through an `HttpClient` of `@leyyo/http`, made on the first request, on
+the provider of the `http-client` area: timeout, body read and errors mapped in one place. The
+client is `external` and gives an error status back as it is (`shouldReturnErrorStatus`), so
+`failureOf` maps the database's own answer. The answer is read as it comes (`stream`) and parsed
+here, so integers beyond 2^53 stay exact (`HttpClient` would round them). A timeout
+(`HttpClientTimeoutError`) is `GraphTimeoutError`, a failed or broken connection
+`GraphUnavailableError`.
+
+**Breaking (2026-12-18, graphdb-207):** `graphHttp.post(request)` and the class value `GraphHttp`
+are gone; a driver makes its client once with `graphHttp.client(options)` and posts a `path`
+below its `baseUrl`, never a full `url`, and never an `Authorization` header (`basicAuth` or
+`signer` instead). `@leyyo/http` 2.0.64 or later.
 
 **Breaking (2026-11-16):** `graphHttp` no longer calls `fetch`; the application attaches a provider
 of the `http-client` area (`FetchProvider.create().attach()` of `@leyyo/http-fetch`, or another

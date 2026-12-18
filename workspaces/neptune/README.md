@@ -60,7 +60,19 @@ FetchProvider.create().attach();
 Without one, `connect` fails with the `DeveloperError` `leyyo.graphdb.http.missing-provider`. The
 query timeout (`queryTimeoutMs`) still bounds every request, its body included; without it the
 provider's `timeoutMs` (`.client({ timeoutMs })`, `HTTP_CLIENT_TIMEOUT_MS`) applies. Only a
-`maxResponseBytes` the provider was given limits an answer.
+`maxResponseBytes` the provider was given limits an answer (graphdb-t212).
+
+**Since 2026-12-18 (graphdb-207):** each connection sends through an `HttpClient` of `@leyyo/http`
+(2.0.64 or later), named `graphdb-neptune.{connection}` in the `http_client_*` metrics. The
+database is a third party (`audience: 'external'`): it gets none of the call's context (no
+correlation id, `baggage`, `Request-Timeout`), and an error status comes back to the driver as it
+is (`shouldReturnErrorStatus`), so the driver maps the database's own answer, never the status
+alone (graphdb-t214). A plain `http://` address off loopback needs the connection's `insecure: { reason }`
+(`GRAPHDB_NEPTUNE_INSECURE_REASON`), which the client takes too: the health output lists the
+exception twice, for the connection (`neptune`) and for its client (`http`). The SigV4 signature
+is the client's `signer`: `awsCredentials.signerOf` of `@leyyo/cloud-aws`, which reads the
+credentials once per request and signs with `awsSigV4Signer` of `@leyyo/http-signers`, over the
+headers as `HttpClient` sends them (`accept` and `content-type` included; graphdb-t152).
 
 ```ts
 import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';

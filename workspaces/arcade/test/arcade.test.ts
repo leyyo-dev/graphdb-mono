@@ -1,10 +1,13 @@
 import type { ServerResponse } from 'node:http';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
+  asl,
+  config,
   DeveloperError,
   provider,
   timeLimits,
+  transportPolicy,
   sourceHookTool,
   type SourceOpened,
 } from '@leyyo/core';
@@ -28,7 +31,13 @@ import {
 } from '@leyyo/graphdb-arcade';
 import type { TestHttpServer } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';
-import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
+import {
+  HttpClientNetworkError,
+  HttpClientResponseTooLargeError,
+  HttpClientTimeoutError,
+  httpClientMetrics,
+} from '@leyyo/http';
+import { FakeHttpClientProvider } from '@leyyo/http/testing';
 import { FetchProvider } from '@leyyo/http-fetch';
 
 // The drivers send through the http-client provider the application attaches.
@@ -317,6 +326,82 @@ describe('against a fake server', () => {
     testMatch.same(await db.execute('RETURN 1'), {
       rows: [{ big: '9007199254740993', low: '-9007199254740993', n: 7, x: 1.5, e: 1e300 }],
     });
+    await db.close();
+  });
+
+  test('[graphdb-t211] the requests go through an HttpClient of @leyyo/http named after the connection, as a third party', async () => {
+    const counted = vi.spyOn(httpClientMetrics, 'requested');
+    try {
+      const db = GraphdbArcade.create('kg')
+        .configure({ url: fake.url, database: 'kg', user: 'root', password: 'secret' })
+        .attach();
+      await db.connect();
+      await asl.$test({ correlationId: 'c-211' }, () => db.execute('RETURN 1'));
+      testMatch.same(
+        counted.mock.calls.map(([remote, method, status]) => [remote, method, status]),
+        [
+          ['graphdb-arcade.kg', 'POST', '200'],
+          ['graphdb-arcade.kg', 'POST', '200'],
+        ],
+      );
+      // A database gets none of the call's context.
+      assert.equal(fake.requests[1]?.headers['correlation-id'], undefined);
+      await db.close();
+    } finally {
+      counted.mockRestore();
+    }
+  });
+
+  test('[graphdb-t212] an answer beyond the maxResponseBytes of the provider fails; without one a large answer is read whole', async () => {
+    const rows = Array.from({ length: 2000 }, (_, i) => ({ id: i, name: 'x'.repeat(40) }));
+    const db = await opened();
+    reply = { status: 200, body: { result: rows } };
+    assert.equal((await db.execute('SELECT FROM V')).rows.length, 2000);
+    await db.close();
+    graphs.$testReset();
+    provider.$testClear('http-client');
+    try {
+      FetchProvider.create().client({ maxResponseBytes: 1024 }).attach();
+      reply = { status: 200, body: { result: [] } };
+      const limited = await opened();
+      reply = { status: 200, body: { result: rows } };
+      const error = await testTool.rejectionOf(limited.execute('SELECT FROM V'));
+      assert.ok(error instanceof HttpClientResponseTooLargeError);
+      await limited.close();
+    } finally {
+      provider.$testClear('http-client');
+      FetchProvider.create().attach();
+    }
+  });
+});
+
+describe('transport of the HttpClient', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    config.$testReset();
+    transportPolicy.$testReset();
+    provider.$testClear('http-client');
+    FetchProvider.create().attach();
+  });
+
+  test('[graphdb-t213] the insecure reason of the connection reaches its HttpClient, so a plain address off loopback is sent', async () => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    provider.$testClear('http-client');
+    const fake = FakeHttpClientProvider.create().client({ timeoutMs: 1000 }).attach();
+    fake.replies = [FakeHttpClientProvider.reply(200, { result: [{ n: 1 }] })];
+    const db = GraphdbArcade.create()
+      .configure({
+        url: 'http://graph.internal:2480',
+        database: 'kg',
+        insecure: { reason: 'mTLS by the mesh' },
+      })
+      .attach();
+    await db.connect();
+    assert.equal(fake.sent[0]?.url, 'http://graph.internal:2480/api/v1/query/kg');
+    testMatch.like(transportPolicy.exceptions(), [
+      { kind: 'arcade', name: 'main', reason: 'mTLS by the mesh' },
+      { kind: 'http', name: 'graphdb-arcade.main', reason: 'mTLS by the mesh' },
+    ]);
     await db.close();
   });
 });

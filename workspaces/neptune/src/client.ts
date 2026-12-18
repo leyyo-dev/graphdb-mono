@@ -1,9 +1,6 @@
-import type { BaseError } from '@leyyo/core';
-import { graphHttp, type GraphParams } from '@leyyo/graphdb';
-import type { RequestSigner } from '@leyyo/http';
+import type { BaseError, TransportInsecure } from '@leyyo/core';
+import { graphHttp, type GraphHttpClient, type GraphParams } from '@leyyo/graphdb';
 import { awsCredentials } from '@leyyo/cloud-aws';
-
-const ENCODER = new TextEncoder();
 
 /** AWS credentials, as the providers of the AWS SDK give them. */
 export interface NeptuneCredentials {
@@ -48,33 +45,46 @@ export interface NeptuneClientOptions {
   readonly credentials?: NeptuneCredentialProvider;
   /** How long a request may take. */
   readonly timeoutMs?: number;
-  /** Turns a failure of a request (a `NeptuneFailure`, an error of the `http-client` provider) into an error class. */
+  /** The name of the connection; the `HttpClient` of `@leyyo/http` is `graphdb-neptune.{name}`. */
+  readonly name?: string;
+  /** The exception of the connection from the transport policy (`insecure: { reason }`). */
+  readonly insecure?: TransportInsecure | undefined;
+  /** Turns a failure of a request (a `NeptuneFailure`, an error of `@leyyo/http`) into an error class. */
   readonly mapError: (e: unknown, op: string) => BaseError;
 }
 
 /**
- * The client of Neptune's openCypher HTTPS endpoint, the `native` of `GraphdbNeptune`. It signs
- * its requests with SigV4 (`awsCredentials.signerOf` of `@leyyo/cloud-aws`) when it has
- * credentials, and throws the error classes of `@leyyo/graphdb` already.
+ * The client of Neptune's openCypher HTTPS endpoint, the `native` of `GraphdbNeptune`, on an
+ * `HttpClient` of `@leyyo/http`. It signs its requests with SigV4 when it has credentials: the
+ * `signer` of the client is `awsCredentials.signerOf` of `@leyyo/cloud-aws`, which reads the
+ * credentials once per request and signs with `awsSigV4Signer` of `@leyyo/http-signers`. It throws
+ * the error classes of `@leyyo/graphdb` already.
  */
 export class NeptuneClient {
   /** The endpoint. */
   readonly url: string;
   private readonly _options: NeptuneClientOptions;
-  private readonly _signer: RequestSigner | undefined;
+  private readonly _http: GraphHttpClient;
 
   /** Takes the endpoint and how to sign; `GraphdbNeptune` creates it. */
   constructor(options: NeptuneClientOptions) {
     this._options = options;
     this.url = options.url.replace(/\/+$/, '');
-    this._signer =
-      options.credentials === undefined || options.region === undefined
-        ? undefined
-        : awsCredentials.signerOf({
-            credentials: options.credentials,
-            region: options.region,
-            service: 'neptune-db',
-          });
+    this._http = graphHttp.client({
+      name: `graphdb-neptune.${options.name ?? 'main'}`,
+      baseUrl: this.url,
+      insecure: options.insecure,
+      timeoutMs: options.timeoutMs,
+      // Called before every request with the headers as sent: SigV4 signs `host` from the URL.
+      signer:
+        options.credentials === undefined || options.region === undefined
+          ? undefined
+          : awsCredentials.signerOf({
+              credentials: options.credentials,
+              region: options.region,
+              service: 'neptune-db',
+            }),
+    });
   }
 
   /**
@@ -107,20 +117,10 @@ export class NeptuneClient {
     op: string,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
-    let target: URL;
-    let headers: Record<string, string>;
-    try {
-      signal?.throwIfAborted();
-      target = new URL(`${this.url}${path}`);
-      headers = await this._headersOf(target, body);
-    } catch (e) {
-      throw this._options.mapError(e, op);
-    }
-    const { json } = await graphHttp.post({
-      url: target,
-      headers,
+    const { json } = await this._http.post({
+      path,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body,
-      timeoutMs: this._options.timeoutMs,
       signal,
       mapError: (e) => this._options.mapError(e, op),
       failureOf: (status, found, text) => {
@@ -134,24 +134,5 @@ export class NeptuneClient {
       },
     });
     return json;
-  }
-
-  /** The headers of a request, with the SigV4 signature when there are credentials. */
-  private async _headersOf(target: URL, body: string): Promise<Record<string, string>> {
-    const headers: Record<string, string> = {
-      'content-type': 'application/x-www-form-urlencoded',
-      host: target.host,
-    };
-    if (this._signer === undefined) {
-      return headers;
-    }
-    const signed = await this._signer({
-      method: 'POST',
-      url: target.href,
-      headers,
-      body: ENCODER.encode(body),
-      isStreamBody: false,
-    });
-    return { ...headers, ...signed };
   }
 }

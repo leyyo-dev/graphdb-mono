@@ -1,5 +1,10 @@
-import type { BaseError } from '@leyyo/core';
-import { graphHttp, type GraphHttpAnswer, type GraphParams } from '@leyyo/graphdb';
+import type { BaseError, TransportInsecure } from '@leyyo/core';
+import {
+  graphHttp,
+  type GraphHttpAnswer,
+  type GraphHttpClient,
+  type GraphParams,
+} from '@leyyo/graphdb';
 import type { ArcadeLanguage } from './arcade-language.ts';
 
 /** A failed answer of ArcadeDB's HTTP API, the cause of the error it is mapped to. */
@@ -40,7 +45,11 @@ export interface ArcadeClientOptions {
   readonly language: ArcadeLanguage;
   /** How long a request may take. */
   readonly timeoutMs?: number;
-  /** Turns a failure of a request (an `ArcadeFailure`, an error of the `http-client` provider) into an error class. */
+  /** The name of the connection; the `HttpClient` of `@leyyo/http` is `graphdb-arcade.{name}`. */
+  readonly name?: string;
+  /** The exception of the connection from the transport policy (`insecure: { reason }`). */
+  readonly insecure?: TransportInsecure | undefined;
+  /** Turns a failure of a request (an `ArcadeFailure`, an error of `@leyyo/http`) into an error class. */
   readonly mapError: (e: unknown, op: string) => BaseError;
 }
 
@@ -55,8 +64,8 @@ export class ArcadeClient {
   readonly database: string;
   /** The language of a command when none is given. */
   readonly language: ArcadeLanguage;
-  private readonly _authorization: string | undefined;
   private readonly _options: ArcadeClientOptions;
+  private readonly _http: GraphHttpClient;
 
   /** Takes where the database is and how to log in; `GraphdbArcade` creates it. */
   constructor(options: ArcadeClientOptions) {
@@ -64,10 +73,17 @@ export class ArcadeClient {
     this.url = options.url.replace(/\/+$/, '');
     this.database = options.database;
     this.language = options.language;
-    this._authorization =
-      options.user === undefined
-        ? undefined
-        : `Basic ${Buffer.from(`${options.user}:${options.password ?? ''}`).toString('base64')}`;
+    this._http = graphHttp.client({
+      name: `graphdb-arcade.${options.name ?? 'main'}`,
+      baseUrl: this.url,
+      insecure: options.insecure,
+      timeoutMs: options.timeoutMs,
+      // Basic credentials, sent by `HttpClient` (it reserves `Authorization`).
+      basicAuth:
+        options.user === undefined
+          ? undefined
+          : { user: options.user, password: options.password ?? '' },
+    });
   }
 
   /**
@@ -100,7 +116,7 @@ export class ArcadeClient {
    * @throws {GraphUnavailableError} and the other error classes of `@leyyo/graphdb`.
    */
   async begin(): Promise<string> {
-    const { headers } = await this._exchange(this._url('begin'), '', 'transaction', undefined);
+    const { headers } = await this._exchange(this._path('begin'), '', 'transaction', undefined);
     const session = headers['arcadedb-session-id'];
     if (session === undefined) {
       throw this._options.mapError(
@@ -113,16 +129,17 @@ export class ArcadeClient {
 
   /** Commits the transaction of a session. */
   async commit(session: string): Promise<void> {
-    await this._exchange(this._url('commit'), '', 'transaction', session);
+    await this._exchange(this._path('commit'), '', 'transaction', session);
   }
 
   /** Rolls the transaction of a session back. */
   async rollback(session: string): Promise<void> {
-    await this._exchange(this._url('rollback'), '', 'transaction', session);
+    await this._exchange(this._path('rollback'), '', 'transaction', session);
   }
 
-  private _url(endpoint: string): string {
-    return `${this.url}/api/v1/${endpoint}/${encodeURIComponent(this.database)}`;
+  /** The path of an endpoint of the database, below the server's address. */
+  private _path(endpoint: string): string {
+    return `/api/v1/${endpoint}/${encodeURIComponent(this.database)}`;
   }
 
   /** Sends a command or a query to the database. */
@@ -138,7 +155,7 @@ export class ArcadeClient {
       ...(params === undefined ? {} : { params }),
     });
     const { json: answer } = await this._exchange(
-      this._url(endpoint),
+      this._path(endpoint),
       body,
       options.op ?? endpoint,
       options.session,
@@ -150,21 +167,19 @@ export class ArcadeClient {
 
   /** Sends one request and reads its JSON, throwing a mapped error for a failure. */
   private async _exchange(
-    url: string,
+    path: string,
     body: string,
     op: string,
     session: string | undefined,
     signal?: AbortSignal,
   ): Promise<GraphHttpAnswer> {
-    return graphHttp.post({
-      url,
+    return this._http.post({
+      path,
       headers: {
         'content-type': 'application/json',
-        ...(this._authorization === undefined ? {} : { authorization: this._authorization }),
         ...(session === undefined ? {} : { 'arcadedb-session-id': session }),
       },
       body,
-      timeoutMs: this._options.timeoutMs,
       signal,
       mapError: (e) => this._options.mapError(e, op),
       failureOf: (status, json, text) => {

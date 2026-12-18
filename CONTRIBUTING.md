@@ -16,9 +16,9 @@ developer tools (version, commit, publish, banner) come from the global leyyo CL
   a connection opens (a cached loader per driver, `src/<driver>-library.ts`; types with
   `import type`), and re-exported only from its `/sdk` entry (`neo4j-driver`, `arangojs`,
   `dgraph-js`, `gremlin`), so importing a driver loads no library (`dsr.3.8`). Memgraph builds on `@leyyo/graphdb-neo4j`
-  as a peer dependency, so `neo4j-driver` has one copy. ArcadeDB and Neptune send through the
-  `http-client` provider of `@leyyo/http` (`graphHttp`, never `fetch`); Neptune signs with the
-  SigV4 signer of the AWS SDK. Their tests attach `FetchProvider` of `@leyyo/http-fetch` (a dev
+  as a peer dependency, so `neo4j-driver` has one copy. ArcadeDB and Neptune send through an
+  `HttpClient` of `@leyyo/http` (`graphHttp.client`, never `fetch`); Neptune signs with
+  `awsCredentials.signerOf` of `@leyyo/cloud-aws` (`awsSigV4Signer` of `@leyyo/http-signers`). Their tests attach `FetchProvider` of `@leyyo/http-fetch` (a dev
   dependency).
 - No package reads environment variables; the application passes the options.
 - There is no `graphdb-contracts` and no `graphdb-types`.

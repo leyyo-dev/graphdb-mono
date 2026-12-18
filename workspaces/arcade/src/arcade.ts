@@ -152,6 +152,8 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
       url: graph.url,
       database: graph.database,
       language: this._language(),
+      name: this.name,
+      insecure: graph.insecure,
       ...(graph.user === undefined ? {} : { user: graph.user }),
       ...(graph.password === undefined ? {} : { password: graph.password }),
       ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
@@ -248,7 +250,7 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
       const exception = e.exception?.split('.').pop();
       return (exception === undefined ? undefined : EXCEPTIONS[exception]) ?? STATUSES[e.status];
     }
-    // A timeout or a broken connection of the http-client provider is mapped in the base.
+    // A timeout or a broken connection of @leyyo/http is mapped in the base.
     return undefined;
   }
 

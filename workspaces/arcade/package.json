@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-arcade",
-  "version": "2.0.22",
+  "version": "2.0.23",
   "description": "The ArcadeDB driver of the Leyyo graph base, on its HTTP API (SQL, Cypher, Gremlin)",
   "keywords": [
     "leyyo",
@@ -60,14 +60,14 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^2.0.144",
-    "@leyyo/graphdb": "^2.0.33",
-    "@leyyo/http": "^2.0.5"
+    "@leyyo/graphdb": "^2.0.42",
+    "@leyyo/http": "^2.0.64"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.144",
     "@leyyo/graphdb": "*",
     "@leyyo/graphdb-testing": "*",
-    "@leyyo/http": "^2.0.5",
+    "@leyyo/http": "^2.0.64",
     "@leyyo/http-fetch": "^2.0.0"
   }
 }

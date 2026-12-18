@@ -145,10 +145,12 @@ export class GraphdbNeptune extends GraphdbBase<
   protected async open(signal?: AbortSignal): Promise<NeptuneClient> {
     const options = this.resolved();
     this._checkRegion(options);
-    const { url, isIam, region } = options;
+    const { url, isIam, region, insecure } = options;
     const queryTimeoutMs = this.queryTimeoutOf(options);
     const client = new NeptuneClient({
       url,
+      name: this.name,
+      insecure,
       ...(region === undefined ? {} : { region }),
       ...(isIam === true ? { credentials: this._credentialsOf(options) } : {}),
       ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
@@ -210,7 +212,7 @@ export class GraphdbNeptune extends GraphdbBase<
     if (this._isFailure(e)) {
       return (e.code === undefined ? undefined : CODES[e.code]) ?? STATUSES[e.status];
     }
-    // A timeout or a broken connection of the http-client provider is mapped in the base.
+    // A timeout or a broken connection of @leyyo/http is mapped in the base.
     if (e instanceof Error && e.name === 'CredentialsProviderError') {
       return GraphAuthenticationError;
     }

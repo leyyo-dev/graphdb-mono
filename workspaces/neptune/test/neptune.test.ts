@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, provider, timeLimits } from '@leyyo/core';
+import { asl, config, DeveloperError, envSource, provider, timeLimits } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -18,7 +18,7 @@ import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import { GRAPHDB_NEPTUNE_CONFIG, GraphdbNeptune } from '@leyyo/graphdb-neptune';
 import type { TestHttpServer } from '@leyyo/test';
 import { vitestKit } from '@leyyo/test/vitest';
-import { HttpClientNetworkError, HttpClientTimeoutError } from '@leyyo/http';
+import { HttpClientNetworkError, HttpClientTimeoutError, httpClientMetrics } from '@leyyo/http';
 import { FetchProvider } from '@leyyo/http-fetch';
 import { awsSigV4Signer } from '@leyyo/http-signers';
 
@@ -201,6 +201,30 @@ describe('against a fake server', () => {
     }
   });
 
+  test('[graphdb-t214] the requests go through an HttpClient of @leyyo/http named after the connection, as a third party', async () => {
+    const counted = vi.spyOn(httpClientMetrics, 'requested');
+    try {
+      const db = GraphdbNeptune.create('kg')
+        .configure({ url: fake.url, isIam: true, region: 'eu-west-1', credentials })
+        .attach();
+      await db.connect();
+      await asl.$test({ correlationId: 'c-214' }, () => db.execute('RETURN 1'));
+      testMatch.same(
+        counted.mock.calls.map(([remote, method, status]) => [remote, method, status]),
+        [
+          ['graphdb-neptune.kg', 'POST', '200'],
+          ['graphdb-neptune.kg', 'POST', '200'],
+        ],
+      );
+      // A database gets none of the call's context; the signer of the client signs every request.
+      assert.equal(fake.requests[1]?.headers['correlation-id'], undefined);
+      assert.match(String(fake.requests[1]?.headers.authorization), /^AWS4-HMAC-SHA256 /);
+      await db.close();
+    } finally {
+      counted.mockRestore();
+    }
+  });
+
   test('[graphdb-t143] a cluster that cannot be reached stops connect', async () => {
     const db = GraphdbNeptune.create().configure({ url: 'http://127.0.0.1:1' }).attach();
     const error = await testTool.rejectionOf(db.connect());
@@ -328,7 +352,12 @@ describe('against a fake server', () => {
     })({
       method: 'POST',
       url: url.href,
-      headers: { 'content-type': 'application/x-www-form-urlencoded', host: url.host },
+      // The headers as HttpClient sent them; it adds `accept`, and `host` comes from the URL.
+      headers: {
+        accept: String(sent.headers.accept),
+        'content-type': 'application/x-www-form-urlencoded',
+        host: url.host,
+      },
       body: new TextEncoder().encode(sent.text),
       isStreamBody: false,
     });
