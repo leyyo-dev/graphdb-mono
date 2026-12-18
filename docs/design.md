@@ -180,7 +180,7 @@ interface GraphResult<R> {
   | Gremlin         | every item of the traversal's result set                                      |
 - Neo4j and Memgraph run `execute` as an auto-commit query in a write session (Memgraph allows
   schema changes only there, Neo4j `CALL { ... } IN TRANSACTIONS`); Dgraph's
-  `execute` is a read-only query, writes (mutations, upserts) go through `native` (section 11).
+  `execute` runs a query, or an upsert or mutation block as a write committed at once (section 11).
 - No counters of changed nodes or edges in the result: the databases count different things.
   Who needs them reads them from `native`.
 - Whatever `execute` does not cover goes through `native`; its errors are the library's own, and
@@ -195,7 +195,7 @@ interface GraphResult<R> {
   | Neo4j, Memgraph                                                                   | `session.beginTransaction()` of a write session, closed with it                                                                                                                                                                                                                                                                                                                                      |
   | ArangoDB                                                                          | a stream transaction; the collections it writes are given: `{ write: ['x'] }`                                                                                                                                                                                                                                                                                                                        |
   | ArcadeDB                                                                          | a session of the HTTP API: `/begin`, the session header, `/commit`, `/rollback`                                                                                                                                                                                                                                                                                                                      |
-  | Dgraph                                                                            | none yet: `execute` runs only queries (todo [5])                                                                                                                                                                                                                                                                                                                                                     |
+  | Dgraph                                                                            | `newTxn()`: its writes uncommitted until `commit`, `discard` on rollback (2026-12-18)                                                                                                                                                                                                                                                                                                                |
   | Gremlin                                                                           | a session of its own (a second `Client` with a session id), ended with `g.tx().commit()` / `rollback()` and closed (2026-11-12); a graph without transactions refuses, asked once per connection with `graph.features().graph().supportsTransactions()` (TinkerGraph: `false`), a server that does not answer it (Neptune) is taken to have them; tested on TinkerTransactionGraph (`ly-gremlin-tx`) |
   | Neptune                                                                           | none: openCypher over HTTP runs one request at a time                                                                                                                                                                                                                                                                                                                                                |
   | The ones without refuse with the developer error `leyyo.graphdb.no-transactions`. |
@@ -261,7 +261,9 @@ Taken on 2026-11-07:
    decision 14); the language per connection
    (`language` of the options, `sql` by default) and per call in `native` (`ArcadeClient`).
 7. **Dgraph writes.** `execute` is a read-only DQL query; mutations, upserts and schema changes
-   through `native`.
+   through `native`. Changed 2026-12-18 (todo graphdb-5): an upsert block or a mutation block of
+   N-Quads in `execute` is a write (`dgraphBlocks` reads it into a `Request` with its query and
+   mutations), committed at once; `transaction` is a `newTxn()`. Schema changes stay on `native`.
 8. **Neptune auth.** IAM optional (`isIam`, with `region`); credentials from the AWS SDK's default
    chain, or a provider function in the options (`credentials`), never keys in the config.
 9. **HTTP clients of our own.** `ArcadeClient` and `NeptuneClient` throw the error classes of

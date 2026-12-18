@@ -264,15 +264,23 @@ closed (`graphdb.opened`, `graphdb.closed`), with the secrets of the config as d
 
 **graphdb-u16**
 
-## Dgraph writes in `execute` (planned, todo [5])
+## Dgraph writes in `execute` and its transactions (2026-12-18)
 
-**Situation.** Dgraph's `execute` runs read-only DQL queries today; mutations, upserts and schema
-changes go through `native` (dgraph-js's own client).
+**Situation.** Velo's rider graph on Dgraph takes a new rider only when the e-mail is free, and
+links a rider to the stations of a trip in one go; with read-only queries in `execute`, every write
+was a `Request` of dgraph-js built by hand on `native`.
 
-**Planned.** `execute` will run and commit an upsert block, and `transaction` will use
-`newTxn()`, so Dgraph joins the transaction shape of the other drivers.
+**In NestJS.** dgraph-js by hand: a `Request` with its query, a `Mutation` with its condition and
+N-Quads, `newTxn()`, `commit` and `discard`.
 
-**graphdb-u17**
+**What Leyyo offers.** `execute` runs an upsert block or a mutation block as Dgraph's `/mutate`
+takes them, committed at once, the uids of its new nodes in its row; `transaction` runs queries
+and writes in one transaction of Dgraph, committed together, discarded when the work throws.
+
+**What it brings.** Dgraph joins the transaction shape of the other drivers and the shared graph
+suite's write and transaction tests.
+
+**graphdb-u17** graphdb-t208, graphdb-t209, graphdb-t210, graphdb-t47, graphdb-t48
 
 ## Large answers as streams (planned, todo [6])
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-18)
+
+graphdb: Dgraph writes and transactions (graphdb-5)
+
 ## 2.0.21 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

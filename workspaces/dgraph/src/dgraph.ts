@@ -10,12 +10,14 @@ import {
   GraphTimeoutError,
   GraphUnavailableError,
   type GraphErrorClass,
+  type GraphNativeTransaction,
   type GraphParams,
   type GraphdbSettings,
   type GraphdbHook,
 } from '@leyyo/graphdb';
-import type { DgraphClient, DgraphClientStub } from 'dgraph-js';
+import type { DgraphClient, DgraphClientStub, Request, Txn } from 'dgraph-js';
 import { GraphdbDgraphConfig, type GraphdbDgraphOptions } from './config/dgraph.config.ts';
+import { dgraphBlocks, type DgraphWrite } from './dgraph-block.ts';
 import { dgraphLibrary } from './dgraph-library.ts';
 import type { DgraphSslMode } from './dgraph-ssl-mode.ts';
 
@@ -42,6 +44,11 @@ const ENCODER = new TextEncoder();
 /** The variables of a `Request`: the one method of its protobuf map that is used. */
 interface VarsRequest {
   getVarsMap(): { set(key: string, value: string): unknown };
+}
+
+/** The uids of a write's blank nodes: the one method of its protobuf map that is used. */
+interface UidsResponse {
+  getUidsMap(): { toArray(): [string, string][] };
 }
 
 /** The predicate of a record's key (`getRecord`, `setRecordIf`). */
@@ -72,8 +79,11 @@ const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
  * A Dgraph database through dgraph-js, on gRPC:
  * `GraphdbDgraph.create().configure(GRAPHDB_DGRAPH_CONFIG).attach()` reads `GRAPHDB_DGRAPH_*`,
  * `.configure({ url: 'dgraph://db:9080' })` takes the options. `execute` runs a
- * read-only DQL query with `$name` parameters, declared in the query and sent as strings; its one
- * row is the JSON of the answer. Mutations, upserts and schema changes go through `native`.
+ * DQL query with `$name` parameters, declared in the query and sent as strings; its one row is the
+ * JSON of the answer. An upsert block (`upsert { query { ... } mutation @if(...) { set { ... } } }`)
+ * or a mutation block (`{ set { ... } delete { ... } }`) of N-Quads runs as a write, committed at
+ * once; `transaction` runs them together in a transaction of Dgraph. Schema changes go through
+ * `native`.
  * The pool and the connect timeout are gRPC's own, so `pool` and `connectTimeoutMs` are not used.
  */
 export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOptions> {
@@ -181,13 +191,91 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
   }
 
   protected async run<R>(native: DgraphClient, query: string, params?: GraphParams): Promise<R[]> {
-    const vars = Object.fromEntries(
-      Object.entries(params ?? {}).map(([k, v]) => [k.startsWith('$') ? k : `$${k}`, String(v)]),
-    );
+    const write = dgraphBlocks.writeOf(query);
+    if (write !== undefined) {
+      // A write runs in a transaction of its own, committed with it.
+      return [await this._writeIn<R>(native.newTxn(), write, params, true)];
+    }
     const response = await native
       .newTxn({ readOnly: true })
-      .queryWithVars(query, vars, undefined, this._callOptions());
+      .queryWithVars(query, this._varsOf(params), undefined, this._callOptions());
     return [this._jsonOf(response.getJson_asU8()) as R];
+  }
+
+  /**
+   * A read-write transaction of Dgraph (`newTxn()`): its queries and writes see each other, and
+   * its writes are committed together; `discard` rolls them back. Dgraph aborts one that conflicts
+   * at its commit (`GraphConflictError`).
+   */
+  protected override begin(native: DgraphClient): Promise<GraphNativeTransaction> {
+    const txn = native.newTxn();
+    const tx: GraphNativeTransaction = {
+      run: async <R>(query: string, params?: GraphParams): Promise<R[]> => {
+        const write = dgraphBlocks.writeOf(query);
+        if (write !== undefined) {
+          return [await this._writeIn<R>(txn, write, params, false)];
+        }
+        const response = await txn.queryWithVars(
+          query,
+          this._varsOf(params),
+          undefined,
+          this._callOptions(),
+        );
+        return [this._jsonOf(response.getJson_asU8()) as R];
+      },
+      commit: () => txn.commit(undefined, this._callOptions()),
+      rollback: () => txn.discard(undefined, this._callOptions()),
+    };
+    return Promise.resolve(tx);
+  }
+
+  /**
+   * Runs a write (an upsert block or a mutation block) in `txn`; its row is the JSON of the
+   * upsert's query and, under `uids`, the uids of the blank nodes it created (`_:n`).
+   */
+  private async _writeIn<R>(
+    txn: Txn,
+    write: DgraphWrite,
+    params: GraphParams | undefined,
+    isCommitNow: boolean,
+  ): Promise<R> {
+    const dgraph = dgraphLibrary.module;
+    const request: Request = new dgraph.Request();
+    const vars = (request as unknown as VarsRequest).getVarsMap();
+    for (const [key, value] of Object.entries(this._varsOf(params))) {
+      vars.set(key, value);
+    }
+    if (write.query !== undefined) {
+      request.setQuery(write.query);
+    }
+    request.setMutationsList(
+      write.mutations.map((m) => {
+        const mutation = new dgraph.Mutation();
+        if (m.cond !== undefined) {
+          mutation.setCond(m.cond);
+        }
+        if (m.set !== undefined) {
+          mutation.setSetNquads(m.set);
+        }
+        if (m.delete !== undefined) {
+          mutation.setDelNquads(m.delete);
+        }
+        return mutation;
+      }),
+    );
+    request.setCommitNow(isCommitNow);
+    const response = await txn.doRequest(request, undefined, this._callOptions());
+    const json = this._jsonOf(response.getJson_asU8()) as Record<string, unknown>;
+    // The map's type comes from google-protobuf, which the lint's type service does not resolve.
+    const uids = Object.fromEntries((response as unknown as UidsResponse).getUidsMap().toArray());
+    return { ...json, uids } as R;
+  }
+
+  /** The parameters of a DQL query: `$name` keys, string values. */
+  private _varsOf(params: GraphParams | undefined): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(params ?? {}).map(([k, v]) => [k.startsWith('$') ? k : `$${k}`, String(v)]),
+    );
   }
 
   /**

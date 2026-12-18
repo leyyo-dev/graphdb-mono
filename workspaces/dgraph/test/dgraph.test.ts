@@ -16,6 +16,7 @@ import {
 import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import { GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
 import { dgraph } from '@leyyo/graphdb-dgraph/sdk';
+import { dgraphBlocks } from '../src/dgraph-block.ts';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';
 
 // Runs against a real server when GRAPHDB_DGRAPH_URL is set (dgraph://host:9080, with GRAPHDB_DGRAPH_USER,
@@ -26,21 +27,6 @@ const server = { ...env, url: url ?? '' };
 
 /** The client of a connection. */
 const clientOf = (db: GraphExecutor) => (db as GraphdbDgraph).native;
-
-/** Runs a mutation in a transaction of its own, the errors mapped. */
-async function mutate(db: GraphExecutor, query: string, nquads: string): Promise<void> {
-  const mutation = new dgraph.Mutation();
-  mutation.setSetNquads(nquads);
-  const request = new dgraph.Request();
-  request.setQuery(query);
-  request.setMutationsList([mutation]);
-  request.setCommitNow(true);
-  try {
-    await clientOf(db).newTxn().doRequest(request);
-  } catch (e) {
-    throw (db as GraphdbDgraph).mapError(e, 'mutate');
-  }
-}
 
 describe.skipIf(url === undefined)('Dgraph server', () => {
   graphSuite(2, {
@@ -58,11 +44,10 @@ describe.skipIf(url === undefined)('Dgraph server', () => {
           await clientOf(db).alter(op);
         }
       },
+      // A mutation block through execute, so a transaction's executor runs it too.
       insert: async (db, scope, row) => {
-        await mutate(
-          db,
-          '',
-          `_:n <${scope}.id> "${String(row.id)}" .\n_:n <${scope}.name> ${JSON.stringify(row.name)} .`,
+        await db.execute(
+          `{ set {\n_:n <${scope}.id> "${String(row.id)}" .\n_:n <${scope}.name> ${JSON.stringify(row.name)} .\n} }`,
         );
       },
       selectAll: async (db, scope) => {
@@ -75,17 +60,52 @@ describe.skipIf(url === undefined)('Dgraph server', () => {
         }));
       },
       rename: async (db, scope, row) => {
-        await mutate(
-          db,
-          `query { n as var(func: eq(${scope}.id, ${String(row.id)})) }`,
-          `uid(n) <${scope}.name> ${JSON.stringify(row.name)} .`,
+        await db.execute(
+          `upsert { query { n as var(func: eq(${scope}.id, ${String(row.id)})) } mutation { set { uid(n) <${scope}.name> ${JSON.stringify(row.name)} . } } }`,
         );
       },
       wrong: '{ q(func: ) { uid }',
       hasConstraints: true,
-      // execute runs only queries (writes go through native, todo [5]), so no transactions yet.
-      transaction: false,
+      transaction: () => ({}),
     },
+  });
+
+  describe('writes', () => {
+    afterEach(() => {
+      graphs.$testReset();
+    });
+
+    test('[graphdb-t209] execute runs an upsert block: its condition, its parameters, the uids of its new nodes', async () => {
+      const db = GraphdbDgraph.create('writes').configure(server).attach();
+      await db.connect();
+      const scope = `w${String(process.pid)}${String(Date.now())}`;
+      const op = new dgraph.Operation();
+      op.setSchema(`${scope}.email: string @index(exact) @upsert .`);
+      await db.native.alter(op);
+      try {
+        const take = `upsert {
+          query q($email: string) { u as var(func: eq(${scope}.email, $email)) }
+          mutation @if(eq(len(u), 0)) { set { _:rider <${scope}.email> "ada@velo.test" . } }
+        }`;
+        const [first] = (
+          await db.execute<{ uids: Record<string, string> }>(take, { email: 'ada@velo.test' })
+        ).rows;
+        assert.ok(first?.uids['rider']?.startsWith('0x'));
+        const [second] = (
+          await db.execute<{ uids: Record<string, string> }>(take, { email: 'ada@velo.test' })
+        ).rows;
+        testMatch.same(second?.uids, {});
+        const { rows } = await db.execute<{ q: unknown[] }>(
+          `{ q(func: has(${scope}.email)) { uid } }`,
+        );
+        assert.equal(rows[0]?.q.length, 1);
+      } finally {
+        const drop = new dgraph.Operation();
+        drop.setDropAttr(`${scope}.email`);
+        await db.native.alter(drop);
+        await db.close();
+      }
+    });
   });
 
   describe('parameters', () => {
@@ -262,5 +282,84 @@ describe('answers and deadlines', () => {
     assert.ok(error instanceof GraphDatabaseError);
     assert.ok(!(error instanceof GraphUnavailableError));
     await db.close();
+  });
+});
+
+describe('DQL writes', () => {
+  test('[graphdb-t208] an upsert block and a mutation block are writes; a query and broken text are not', () => {
+    testMatch.same(
+      dgraphBlocks.writeOf(`upsert {
+        query { u as var(func: eq(email, "a}b")) }
+        mutation @if(eq(len(u), 0)) { set { _:n <email> "a}b" . } }
+        mutation @if(eq(len(u), 1)) { delete { uid(u) <name> * . } set { uid(u) <seen> "1" . } }
+      }`),
+      {
+        query: 'query { u as var(func: eq(email, "a}b")) }',
+        mutations: [
+          { cond: '@if(eq(len(u), 0))', set: '_:n <email> "a}b" .' },
+          { cond: '@if(eq(len(u), 1))', delete: 'uid(u) <name> * .', set: 'uid(u) <seen> "1" .' },
+        ],
+      },
+    );
+    testMatch.same(dgraphBlocks.writeOf('{ set { _:n <name> "Ada" . } }'), {
+      mutations: [{ set: '_:n <name> "Ada" .' }],
+    });
+    for (const text of [
+      '{ q(func: has(name)) { name } }',
+      'query q($id: string) { q(func: uid($id)) { uid } }',
+      '{ set { _:n <name> "Ada" . }',
+      'upsert { mutation { set { _:n <a> "1" . } } }',
+      'upsert { query { u as var(func: has(a)) } mutation @when(x) { set { _:n <a> "1" . } } }',
+      '{ set { _:n <a> "1" . } update { } }',
+    ]) {
+      assert.equal(dgraphBlocks.writeOf(text), undefined, text);
+    }
+  });
+
+  test('[graphdb-t210] a transaction runs its writes uncommitted and commits them together; a failed work discards them', async () => {
+    const stub = dgraph.DgraphClientStub.prototype;
+    vi.spyOn(stub, 'checkVersion').mockResolvedValue(new dgraph.Version());
+    const requests: { commitNow: boolean; mutations: number }[] = [];
+    vi.spyOn(stub, 'query').mockImplementation((request) => {
+      requests.push({
+        commitNow: request.getCommitNow(),
+        mutations: request.getMutationsList().length,
+      });
+      const response = new dgraph.Response();
+      response.setJson(new TextEncoder().encode('{}'));
+      const context = new dgraph.TxnContext();
+      context.setStartTs(7);
+      response.setTxn(context);
+      return Promise.resolve(response);
+    });
+    const commit = vi.spyOn(stub, 'commitOrAbort').mockResolvedValue(new dgraph.TxnContext());
+    const db = GraphdbDgraph.create().configure({ url: 'dgraph://127.0.0.1:1' }).attach();
+    try {
+      await db.connect();
+      await db.transaction(async (tx) => {
+        await tx.execute('{ set { _:a <name> "one" . } }');
+        await tx.execute('{ set { _:b <name> "two" . } }');
+      });
+      testMatch.same(requests, [
+        { commitNow: false, mutations: 1 },
+        { commitNow: false, mutations: 1 },
+      ]);
+      assert.equal(commit.mock.calls.length, 1);
+      assert.equal(commit.mock.calls[0]?.[0].getAborted(), false);
+      await assert.rejects(
+        db.transaction(async (tx) => {
+          await tx.execute('{ set { _:c <name> "lost" . } }');
+          throw new GraphQueryError({ reason: 'the work fails' });
+        }),
+        GraphQueryError,
+      );
+      assert.equal(commit.mock.calls[1]?.[0].getAborted(), true);
+      await db.execute('{ set { _:d <name> "alone" . } }');
+      assert.equal(requests.at(-1)?.commitNow, true);
+    } finally {
+      await db.close();
+      vi.restoreAllMocks();
+      graphs.$testReset();
+    }
   });
 });
