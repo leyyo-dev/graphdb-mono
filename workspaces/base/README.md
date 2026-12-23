@@ -103,6 +103,14 @@ gremlin) and made no client; concurrent first calls share one open.
   `connection.connect()` first, read it after a call, or make the connection eager.
 - The memory graph (`GraphdbMemory`) opens nothing real and loads no library, so it opens at
   bootstrap by default; `eager: false` leaves it for its first call too.
+- A connection may be attached later than that: inside a bootstrap or a ready hook of the
+  application (a driver chosen by the config, loaded with `await import(...)`), or while the
+  application runs. `GraphHost` takes it in as it is attached, nothing to declare: its first call
+  opens it, it has its health check and closes at shutdown. During the start its config is checked
+  and an eager one opened before the application runs, so a wrong key or an unreachable server still
+  stops the start (the `ready` or `verify` hook `GraphHost.connectLate`); while the application runs
+  such a failure is logged as an error and the call fails (graphdb-t232 … graphdb-t234).
+  `@OnBootstrap({ before: [GraphHost] })` is not needed for it (it works too).
 - The migrations and seeds of `@leyyo/graphdb-migrate` that run at start open only the connections
   they have steps for.
 

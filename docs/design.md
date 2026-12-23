@@ -352,6 +352,45 @@ options?)` attaches a `GraphdbHook` (`= SourceHook`) or a transport; the base te
   call opens a connection again.
 - The migrations and seeds of `@leyyo/graphdb-migrate` that run at start open only the connections
   they have steps for.
+- A connection attached after `GraphHost.connect` ran (2026-12-23, record-39 of leyyo/common-mono;
+  decided by proposal, by the session that works the todo, not by the user yet; the same design as
+  `CacheHost` of cache-mono and `SearchHost` of search-mono): the host takes in what is attached
+  late, instead of the application declaring `before: [GraphHost]` on its hook (which works, and
+  stays allowed). Before, such a connection was never registered with `connections`, had no health
+  check, was never opened when eager, and its first call failed. The pool tells the host of every
+  attach through its own watch, `graphs.$leyyo.watch` (`createAttachWatch` of `@leyyo/core` 2.0.269,
+  the floor of the base since; the host watches from the moment it took its list until its shutdown
+  hook). The host registers it with `connections` in the attach itself, so its first call opens it
+  whichever hook uses it first, and gives it its health check; reading its config and
+  `connections.start` (the open of an eager one) run in the background. `GraphHost.connectLate`, a
+  hook of `ready` and of `verify` (after every ready hook), waits for them and throws the first
+  failure, so a wrong config or an eager required one that cannot open fails the start with its own
+  error. After `verify` nothing waits: the failure is logged as an error (`A graph connection
+attached after the start failed`) and the call fails with it; the next one tries again. The
+  shutdown hook closes everything attached, late ones included, and ends the watch: one attached
+  after it is not opened (graphdb-t232 … graphdb-t234). Not covered: a host that is itself first
+  loaded inside a hook (a plain `import()` with no static import of `@leyyo/graphdb` anywhere) has
+  no bootstrap hook in that start, so nothing watches. Known limit, kept on purpose: a connection
+  attached while the application runs gets no decorated classes.
+- A connection attached after the steps of the start ran is warned of (2026-12-23, record-39 of
+  leyyo/common-mono; decided by proposal, by the session that works the todo, not by the user yet;
+  the warning of the sql, document and search migrate hosts). The start has one pass:
+  `GraphdbMigrateHost.migrate` runs the migrations once and `GraphdbSeedHost.seed` the seeds once,
+  at the end of bootstrap, over the list of that moment; a connection attached after a pass (inside
+  a later hook, or while the application runs) gets none of that pass, as before. What changed is
+  that it is no longer silent: `GraphdbMigrateHost.migrate` (not in a task) observes the pool's
+  watch (`observe` of `AttachWatch`, `@leyyo/core` 2.0.270: told after the base host took the
+  connection, cannot refuse or break the attach), and an attach after a pass logs the developer
+  warning `leyyo.graphdb.migrate.late-source` (`skipped`: `migrations` once the migrate pass ran,
+  `seeds` once the seed pass ran; `hint`, `fix`), once per name. So one attached in a bootstrap hook
+  between the two passes is warned of its migrations only: it still gets its seeds, unmigrated,
+  which the late passes of sql, document and search fix and this host does not (left in record-39).
+  Not a warning when neither `GRAPHDB_MIGRATE_ON_START` nor `GRAPHDB_SEED_ON_START` is on: the check
+  of the history alone would make every application that attaches at runtime warn. No counts of
+  pending steps: they need the history, so an open connection, and the warning opens nothing. The
+  base host's `unwatch()` at shutdown ends the observer. The fix is
+  `graphdbMigrate.migrate(['--<tech>', name])` after the attach. The floor of `@leyyo/core` in the
+  migrate package is 2.0.270 for it (was 2.0.185) (graphdb-t234).
 
 ## 13. Streams (decided 2026-12-23, todo graphdb-6)
 

@@ -114,6 +114,13 @@ stage. They open only the connections they have steps for: a connection left for
 (`@leyyo/graphdb`, "When a connection opens") that has no migration or seed stays closed and opens
 on its first call later. A connection that cannot open, or a failing step, stops the start.
 
+The steps of the start run once: a connection attached after `GraphdbMigrateHost` ran (inside a
+later hook, or while the application runs) gets no migrations, and one attached after the seeds
+ran no seeds. A developer warning says so once per connection
+(`leyyo.graphdb.migrate.late-source`, with what was skipped); call
+`await graphdbMigrate.migrate(['--<tech>', name])` (and `graphdbMigrate.seed(...)`) after the
+attach, or attach in a bootstrap hook that says `before: [GraphHost]` (graphdb-t234).
+
 Where the migrations do not run at start (`GRAPHDB_MIGRATE_ON_START` off, and not a task),
 `GraphdbMigrateHost` checks them instead (`GRAPHDB_MIGRATE_SHOULD_CHECK`, on by default;
 `graphdbMigrate.check()` from code): it reads the history of every connection that has migrations without

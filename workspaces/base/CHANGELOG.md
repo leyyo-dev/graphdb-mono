@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.44 (2026-12-23)
+
+a source attached after the start is opened, health-checked and closed (record-39)
+
 ## 2.0.43 (2026-12-23)
 
 graphdb: stream reads a large answer row by row on the connection and in a transaction (graphdb-6)

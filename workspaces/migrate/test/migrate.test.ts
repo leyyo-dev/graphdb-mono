@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import {
   config,
   connections,
+  developerWarnings,
   Logger,
   packageAssets,
   tasks,
@@ -23,6 +24,7 @@ import {
   GRAPHDB_MIGRATE_HISTORY_KEY,
   graphdbMigrate,
   GraphdbMigrateHost,
+  GraphdbSeedHost,
   GraphdbMigrateTarget,
   graphdbMigrations,
   graphdbSeeds,
@@ -318,5 +320,56 @@ describe('the migrations at start', () => {
     await new GraphdbMigrateHost().migrate();
     assert.equal(idle.isConnected, false);
     testMatch.same(ran, ['1']);
+  });
+
+  test('[graphdb-t234] a connection attached while the application runs is warned of once (its steps did not run), opens on its first call and closes at shutdown', async () => {
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source(
+          {
+            DEPLOY_ENV: 'test',
+            GRAPHDB_MIGRATE_ON_START: 'true',
+            GRAPHDB_SEED_ON_START: 'true',
+          },
+          'env',
+        ),
+      ],
+    });
+    GraphdbMemory.create().configure({ eager: false }).attach();
+    developerWarnings.$testReset();
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    const lifecycle = testTool.lifecycle([GraphdbSeedHost, GraphdbMigrateHost, GraphHost]);
+    await lifecycle.start();
+    const runtime = GraphdbMemory.create('runtime').configure({ eager: false }).attach();
+    try {
+      const late = warn.mock.calls.filter((c) => c[0] === 'leyyo.graphdb.migrate.late-source');
+      assert.equal(late.length, 1);
+      testMatch.like(late[0]?.[2], {
+        connection: 'runtime',
+        driver: 'memory',
+        skipped: ['migrations', 'seeds'],
+      });
+      assert.match(
+        String(late[0]?.[2]?.['fix']),
+        /graphdbMigrate\.migrate\(\['--memory', 'runtime'\]\)/,
+      );
+      // Nothing ran and nothing was opened for it; its first call opens it.
+      assert.equal(runtime.isConnected, false);
+      assert.equal(connections.find('graphdb', 'runtime')?.isIdle, true);
+      await runtime.ping();
+      assert.equal(runtime.isConnected, true);
+    } finally {
+      await lifecycle.stop();
+    }
+    assert.equal(runtime.isConnected, false);
+    // Stopped: the host of the pool ended the watch, the observer with it.
+    GraphdbMemory.create('after-stop').configure({ eager: false }).attach();
+    assert.equal(
+      warn.mock.calls.filter((c) => c[0] === 'leyyo.graphdb.migrate.late-source').length,
+      1,
+    );
+    warn.mockRestore();
+    developerWarnings.$testReset();
   });
 });
