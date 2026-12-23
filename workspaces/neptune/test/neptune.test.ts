@@ -37,6 +37,11 @@ afterAll(() => {
 const { url, region } = testTool.envOf('GRAPHDB_NEPTUNE');
 
 describe.skipIf(url === undefined)('Neptune cluster', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-neptune',
+    target: 'Amazon Neptune',
+    kind: 'account',
+  });
   graphSuite(2, {
     attach: (name) => {
       return GraphdbNeptune.create(name)

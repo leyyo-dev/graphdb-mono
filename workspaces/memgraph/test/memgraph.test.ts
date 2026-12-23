@@ -14,6 +14,7 @@ import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import { GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
 import { GRAPHDB_MEMGRAPH_CONFIG, GraphdbMemgraph } from '@leyyo/graphdb-memgraph';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when GRAPHDB_MEMGRAPH_URL is set (bolt://host:7687, with GRAPHDB_MEMGRAPH_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
@@ -22,6 +23,11 @@ const url = env['url'];
 const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('Memgraph server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-memgraph',
+    target: 'Memgraph (memgraph/memgraph:latest)',
+    kind: 'container',
+  });
   graphSuite(2, {
     // Batches of 3 rows, so the streams of the suite read several batches from the server.
     attach: (name) =>

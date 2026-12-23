@@ -28,6 +28,11 @@ const url = env['url'];
 const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('ArangoDB server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-arango',
+    target: 'ArangoDB 3.12 (arangodb:3.12)',
+    kind: 'container',
+  });
   graphSuite(2, {
     // Batches of 3 rows, so the streams of the suite read several batches from the server.
     attach: (name) =>

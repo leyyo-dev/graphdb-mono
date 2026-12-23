@@ -18,6 +18,7 @@ import { GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
 import { dgraph } from '@leyyo/graphdb-dgraph/sdk';
 import { dgraphBlocks } from '../src/dgraph-block.ts';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when GRAPHDB_DGRAPH_URL is set (dgraph://host:9080, with GRAPHDB_DGRAPH_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
@@ -29,6 +30,11 @@ const server = { ...env, url: url ?? '' };
 const clientOf = (db: GraphExecutor) => (db as GraphdbDgraph).native;
 
 describe.skipIf(url === undefined)('Dgraph server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-dgraph',
+    target: 'Dgraph (dgraph/standalone:latest)',
+    kind: 'container',
+  });
   graphSuite(2, {
     attach: (name) => GraphdbDgraph.create(name).configure(server).attach(),
     dialect: {

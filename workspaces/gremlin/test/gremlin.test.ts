@@ -25,6 +25,7 @@ import {
   GraphdbGremlinConfig,
 } from '@leyyo/graphdb-gremlin';
 import { gremlin } from '@leyyo/graphdb-gremlin/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when GRAPHDB_GREMLIN_URL is set (ws://host:8182/gremlin, with GRAPHDB_GREMLIN_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
@@ -41,6 +42,11 @@ const vertexId = (scope: string, id: number): number =>
   (Number(scope.split('x')[1] ?? '0') % 1_000_000) * 1000 + id;
 
 describe.skipIf(url === undefined)('Gremlin server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-gremlin',
+    target: 'Apache TinkerPop Gremlin Server 3.7.3, TinkerGraph (tinkerpop/gremlin-server:3.7.3)',
+    kind: 'container',
+  });
   graphSuite(2, {
     // Batches of 3 rows, so the streams of the suite read several batches from the server.
     attach: (name) =>
@@ -126,6 +132,12 @@ const txEnv = testTool.envOf('GRAPHDB_GREMLIN_TX');
 const txServer = { ...txEnv, url: txEnv['url'] ?? '' };
 
 describe.skipIf(txEnv['url'] === undefined)('Gremlin server with transactions', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-gremlin',
+    target:
+      'Apache TinkerPop Gremlin Server 3.7.3, TinkerTransactionGraph (tinkerpop/gremlin-server:3.7.3)',
+    kind: 'container',
+  });
   graphSuite(4, {
     attach: (name) => GraphdbGremlin.create(name).configure(txServer).attach(),
     dialect: {
@@ -323,6 +335,12 @@ describe('sessions without a server', () => {
 });
 
 describe.skipIf(txEnv['url'] === undefined)('sessions', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-gremlin',
+    target:
+      'Apache TinkerPop Gremlin Server 3.7.3, TinkerTransactionGraph (tinkerpop/gremlin-server:3.7.3)',
+    kind: 'container',
+  });
   afterEach(() => {
     graphs.$testReset();
   });

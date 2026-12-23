@@ -28,6 +28,7 @@ import {
   graphdbSeeds,
   statementSplitter,
 } from '@leyyo/graphdb-migrate';
+import { vitestKit } from '@leyyo/test/vitest';
 
 /** An open memory graph of Velo's catalog. */
 async function memory(name?: string): Promise<GraphdbBase> {
@@ -145,6 +146,11 @@ MERGE (b:Brand {id: 'velo'}) SET b.name = 'Velo; bikes' /* ; */;
 const neo4j = testTool.envOf('GRAPHDB_NEO4J');
 
 describe.skipIf(neo4j['url'] === undefined)('Neo4j', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-migrate',
+    target: 'Neo4j 5 (neo4j:5)',
+    kind: 'container',
+  });
   test('[graphdb-t126] Cypher files and steps in code run by version, with a checksum; a changed file stops the run', async () => {
     const appDir = mkdtempSync(join(tmpdir(), 'leyyo-graphdb-migrate-'));
     packageAssets.useAppDir(appDir);

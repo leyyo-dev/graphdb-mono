@@ -60,6 +60,11 @@ const server: GraphdbArcadeOptions = {
 };
 
 describe.skipIf(url === undefined)('ArcadeDB server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-arcade',
+    target: 'ArcadeDB (arcadedata/arcadedb:latest)',
+    kind: 'container',
+  });
   graphSuite(2, {
     attach: (name) => GraphdbArcade.create(name).configure(server).attach(),
     dialect: {

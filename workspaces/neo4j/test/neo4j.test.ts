@@ -16,6 +16,7 @@ import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import { GRAPHDB_NEO4J_CONFIG, GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
 import { neo4j } from '@leyyo/graphdb-neo4j/sdk';
 import { config, envSource } from '@leyyo/core';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when GRAPHDB_NEO4J_URL is set (neo4j://host:7687, with GRAPHDB_NEO4J_USER,
 // _PASSWORD and _DATABASE as the server needs); skipped otherwise.
@@ -24,6 +25,11 @@ const url = env['url'];
 const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('Neo4j server', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/graphdb-neo4j',
+    target: 'Neo4j 5 (neo4j:5)',
+    kind: 'container',
+  });
   graphSuite(2, {
     // Batches of 3 rows, so the streams of the suite read several batches from the server.
     attach: (name) =>
