@@ -1,0 +1,68 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/graphdb-arango",
+      "target": "ArangoDB 3.12 (arangodb:3.12)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 18
+    },
+    {
+      "package": "@leyyo/graphdb-arcade",
+      "target": "ArcadeDB (arcadedata/arcadedb:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 19
+    },
+    {
+      "package": "@leyyo/graphdb-gremlin",
+      "target": "Apache TinkerPop Gremlin Server 3.7.3, TinkerGraph (tinkerpop/gremlin-server:3.7.3)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 13
+    },
+    {
+      "package": "@leyyo/graphdb-dgraph",
+      "target": "Dgraph (dgraph/standalone:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 20
+    },
+    {
+      "package": "@leyyo/graphdb-migrate",
+      "target": "Neo4j 5 (neo4j:5)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 1
+    },
+    {
+      "package": "@leyyo/graphdb-memgraph",
+      "target": "Memgraph (memgraph/memgraph:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 21
+    },
+    {
+      "package": "@leyyo/graphdb-gremlin",
+      "target": "Apache TinkerPop Gremlin Server 3.7.3, TinkerTransactionGraph (tinkerpop/gremlin-server:3.7.3)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 20
+    },
+    {
+      "package": "@leyyo/graphdb-neo4j",
+      "target": "Neo4j 5 (neo4j:5)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 21
+    }
+  ]
+}
