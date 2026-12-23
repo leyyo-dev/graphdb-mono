@@ -76,6 +76,8 @@ describe.skipIf(url === undefined)('ArcadeDB server', () => {
       },
       selectAll: async (db, scope) =>
         (await db.execute<GraphSuiteRow>(`SELECT id, name FROM ${scope} ORDER BY id`)).rows,
+      streamAll: (db, scope) =>
+        db.stream<GraphSuiteRow>(`SELECT id, name FROM ${scope} ORDER BY id`),
       rename: async (db, scope, row) => {
         await db.execute(`UPDATE ${scope} SET name = :name WHERE id = :id`, { ...row });
       },

@@ -4,10 +4,13 @@ import './literals.ts';
 export {
   GRAPHDB_DEFAULT_NAME,
   GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS,
+  GRAPHDB_DEFAULT_STREAM_BATCH_ROWS,
+  GRAPHDB_DEFAULT_STREAM_IDLE_TIMEOUT_MS,
   GraphdbBase,
   type GraphdbBaseLeyyo,
   type GraphdbOpenOptions,
   type GraphdbSettings,
+  type GraphdbStreamOptions,
   type GraphExecutor,
   type GraphNativeTransaction,
   type GraphParams,

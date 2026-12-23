@@ -33,6 +33,11 @@ export interface GraphSuiteDialect {
   readonly insert: (db: GraphExecutor, scope: string, row: GraphSuiteRow) => Promise<void>;
   /** Every record of the scope, ordered by `id`. */
   readonly selectAll: (db: GraphExecutor, scope: string) => Promise<GraphSuiteRow[]>;
+  /**
+   * Every record of the scope, ordered by `id`, read as a stream (`db.stream`); missing for a
+   * database without a query language.
+   */
+  readonly streamAll?: (db: GraphExecutor, scope: string) => AsyncIterable<GraphSuiteRow>;
   /** Renames the record of an id. */
   readonly rename: (db: GraphExecutor, scope: string, row: GraphSuiteRow) => Promise<void>;
   /** A query with a syntax error; missing for a database without a query language. */
@@ -185,6 +190,88 @@ export function graphSuite(file: number, target: GraphSuiteTarget): void {
           db.transaction(() => Promise.resolve(1)),
           testMatch.error({ code: 'leyyo.graphdb.no-transactions' }),
         );
+      },
+    );
+  });
+
+  describe(`streams`, () => {
+    const { streamAll, transaction } = dialect;
+    /** The ids of the parcels this part adds: the stops of a courier's route in Velo. */
+    const routeIds = [51, 52, 53, 54, 55, 56, 57, 58];
+    /** The rows of the route among `rows`. */
+    const routeOf = (rows: readonly GraphSuiteRow[]): number[] =>
+      rows.map((r) => r.id).filter((id) => routeIds.includes(id));
+
+    test.skipIf(streamAll === undefined)(
+      `[graphdb-t223] a stream gives every row in order, as execute does`,
+      async () => {
+        for (const id of routeIds) {
+          await dialect.insert(db, scope, { id, name: `stop-${String(id)}` });
+        }
+        const rows: GraphSuiteRow[] = [];
+        for await (const row of streamAll?.(db, scope) ?? []) {
+          rows.push(row);
+        }
+        testMatch.same(rows, await dialect.selectAll(db, scope));
+        testMatch.same(routeOf(rows), routeIds);
+      },
+    );
+
+    test.skipIf(streamAll === undefined)(
+      `[graphdb-t224] a stream broken off halfway gives its session back: the next streams and queries run`,
+      async () => {
+        for (let round = 0; round < 5; round += 1) {
+          const read: number[] = [];
+          for await (const row of streamAll?.(db, scope) ?? []) {
+            read.push(row.id);
+            if (read.length === 2) {
+              break;
+            }
+          }
+          assert.equal(read.length, 2);
+        }
+        await assert.doesNotReject(db.ping());
+        testMatch.same(routeOf(await dialect.selectAll(db, scope)), routeIds);
+      },
+    );
+
+    test.skipIf(streamAll === undefined || dialect.wrong === undefined)(
+      `[graphdb-t225] a wrong query read as a stream is GraphQueryError naming the operation stream`,
+      async () => {
+        const rows = db.stream(dialect.wrong ?? '')[Symbol.asyncIterator]();
+        const error = await rows.next().then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        assert.ok(error instanceof GraphQueryError);
+        testMatch.like(error.params, { connection: db.name, driver: db.tech, op: 'stream' });
+        await assert.doesNotReject(db.ping());
+      },
+    );
+
+    test.skipIf(streamAll === undefined || transaction === false)(
+      `[graphdb-t226] a stream of a transaction reads what execute of the transaction reads, and may be broken off`,
+      async () => {
+        const seen = await db.transaction(
+          async (tx) => {
+            await dialect.insert(tx, scope, { id: 61, name: 'tx-stop' });
+            const rows: GraphSuiteRow[] = [];
+            for await (const row of streamAll?.(tx, scope) ?? []) {
+              rows.push(row);
+            }
+            // Whether a transaction reads its own writes is the database's business (Dgraph's
+            // queries do not): the stream reads what execute reads there.
+            testMatch.same(rows, await dialect.selectAll(tx, scope));
+            for await (const row of streamAll?.(tx, scope) ?? []) {
+              assert.ok(row.id > 0);
+              break;
+            }
+            return rows;
+          },
+          transaction === false ? {} : transaction(scope),
+        );
+        testMatch.same(routeOf(seen), routeIds);
+        assert.ok((await dialect.selectAll(db, scope)).some((r) => r.id === 61));
       },
     );
   });

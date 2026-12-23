@@ -94,6 +94,9 @@ config is still read and checked at start. `GRAPHDB_NEPTUNE_EAGER=true` (or `eag
 it at bootstrap, and `GRAPHDB_EAGER` wins over both. `.native` before the open throws
 `leyyo.graphdb.not-open`.
 
+`stream(query, params?)` reads the answer whole (one HTTPS answer, no cursor) and gives its rows
+one by one.
+
 Queries are openCypher with `$name` parameters; the rows are the `results` of the answer. With
 `isIam` every request is signed for `neptune-db` by `awsCredentials.signerOf` of
 `@leyyo/cloud-aws` (`awsSigV4Signer` of `@leyyo/http-signers`), the credentials read once per

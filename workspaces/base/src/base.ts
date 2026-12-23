@@ -63,6 +63,15 @@ export interface GraphExecutor {
     query: string,
     params?: GraphParams,
   ): Promise<GraphResult<R>>;
+  /**
+   * The rows of a query as they come, for an answer too large to hold at once: the driver reads
+   * them from the server in batches of `streamBatchRows` and asks for the next batch only when the
+   * loop wants more. Breaking off the loop (or an error in it) ends the query and gives its session
+   * or cursor back. Nothing runs before the first row is asked for. A driver whose database answers
+   * whole reads it whole and gives its rows one by one (see its README).
+   * @throws {GraphUnavailableError} and the other error classes, while reading too.
+   */
+  stream<R = Record<string, unknown>>(query: string, params?: GraphParams): AsyncIterable<R>;
 }
 
 /** A transaction: its queries are committed together, or rolled back together. */
@@ -86,6 +95,11 @@ export interface GraphTransactionOptions {
 export interface GraphNativeTransaction {
   /** Runs one query in the transaction and gives its rows. */
   run<R>(query: string, params?: GraphParams): Promise<R[]>;
+  /**
+   * The rows of a query of the transaction as they come, in batches of `streamBatchRowsOf(...)`;
+   * read whole through `run` without it.
+   */
+  stream?<R>(query: string, params?: GraphParams): AsyncIterable<R>;
   commit(): Promise<void>;
   rollback(): Promise<void>;
 }
@@ -100,6 +114,36 @@ export const GRAPHDB_DEFAULT_NAME = 'main';
 export const GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS = 300_000;
 
 /**
+ * The default of `streamBatchRows`: a stream reads 1000 rows from the server at a time (the default
+ * fetch size of neo4j-driver and the default batch size of an ArangoDB cursor).
+ */
+export const GRAPHDB_DEFAULT_STREAM_BATCH_ROWS = 1000;
+
+/** The most rows of a batch of a stream (`streamBatchRows`). */
+const MAX_STREAM_BATCH_ROWS = 1_000_000;
+
+/**
+ * The default of `streamIdleTimeoutMs`: a stream whose reader takes no row for a minute ends and
+ * gives its session back (the same default as a stream of leyyo/sql-mono).
+ */
+export const GRAPHDB_DEFAULT_STREAM_IDLE_TIMEOUT_MS = 60_000;
+
+/** The options of a stream, read from the options of every driver and of the memory graph. */
+export interface GraphdbStreamOptions {
+  /**
+   * How many rows a stream reads from the server at a time, so at most that many wait in memory:
+   * `GRAPHDB_DEFAULT_STREAM_BATCH_ROWS` (1000) when missing; `0` leaves it to the library.
+   */
+  readonly streamBatchRows?: number | undefined;
+  /**
+   * How long a stream waits for its reader to take the next row, in milliseconds, before it ends
+   * and gives its session back; the reader's next read is then a `GraphTimeoutError`.
+   * `GRAPHDB_DEFAULT_STREAM_IDLE_TIMEOUT_MS` (60 seconds) when missing, `0` turns it off.
+   */
+  readonly streamIdleTimeoutMs?: number | undefined;
+}
+
+/**
  * Where a connection takes its settings from, given by its setup: the options themselves, or the
  * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
  */
@@ -109,7 +153,7 @@ export type GraphdbSettings<O extends object, C extends object> = SourceSettings
  * When a graph connection opens and how long its client lives; the options of every driver and of
  * the memory graph extend it.
  */
-export interface GraphdbOpenOptions {
+export interface GraphdbOpenOptions extends GraphdbStreamOptions {
   /**
    * Whether the connection opens at start. Off by default (on for the memory graph): a graph
    * database only takes the application's calls, so it opens on its first call (a query, a
@@ -306,9 +350,13 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
       const limits = options as {
         readonly queryTimeoutMs?: unknown;
         readonly connectTimeoutMs?: unknown;
+        readonly streamBatchRows?: unknown;
+        readonly streamIdleTimeoutMs?: unknown;
       };
       this.checkLimitOption('queryTimeoutMs', limits.queryTimeoutMs);
       this.checkLimitOption('connectTimeoutMs', limits.connectTimeoutMs);
+      this.checkLimitOption('streamBatchRows', limits.streamBatchRows, MAX_STREAM_BATCH_ROWS);
+      this.checkLimitOption('streamIdleTimeoutMs', limits.streamIdleTimeoutMs);
       if (!('options' in read)) {
         // Options in code were checked at attach; a driver may turn the config's values.
         this._checkScope(options);
@@ -407,7 +455,7 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
         field,
         value: typeof value === 'number' ? String(value) : typeof value,
         max,
-        hint: 'A limit is a whole number of milliseconds; 0 turns it off. A negative, a fraction, NaN or Infinity cannot be honoured, and a time above 2147483647 ms would fire at once in Node.',
+        hint: 'A limit is a whole number (of milliseconds, or of rows for streamBatchRows); 0 turns it off. A negative, a fraction, NaN or Infinity cannot be honoured, and a time above 2147483647 ms would fire at once in Node.',
         fix: `Give ${field} a whole number from 0 to ${String(max)} in the options or the config, or leave it out for the default.`,
       },
     );
@@ -733,6 +781,142 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
+   * The rows of a query as they come, in the database's own language with its parameters, for an
+   * answer too large to hold at once. The driver reads `streamBatchRows` rows at a time and asks for
+   * more only when the loop does; breaking off the loop, an error in it or the end of the rows
+   * gives the session or cursor back. A reader that takes no row for `streamIdleTimeoutMs` loses the
+   * stream (`GraphTimeoutError` on its next read). Measured as one operation, `stream`, from the
+   * first row asked for to the end of the loop, however many rows it read; a loop broken off counts
+   * as `ok`. Nothing runs before the first row is asked for.
+   * @yields {R} Each row as it comes.
+   * @throws {GraphUnavailableError} when the connection cannot open (it opens on its first call) or
+   * is closed, and the other error classes, mapped from the library's error, while reading too.
+   */
+  async *stream<R = Record<string, unknown>>(
+    query: string,
+    params?: GraphParams,
+  ): AsyncGenerator<R, void, undefined> {
+    const connection = connections.find('graphdb', this.name);
+    connection?.assertUp();
+    const startedAt = performance.now();
+    let failure: { readonly error: unknown } | undefined;
+    // Written by `_idleBounded` when the reader, not the database, ended the stream.
+    const idle: { error?: GraphTimeoutError } = {};
+    try {
+      await this.openOnFirstUse();
+      const native = this._native;
+      if (native === undefined) {
+        throw new GraphUnavailableError({ connection: this.name, driver: this.tech, op: 'stream' });
+      }
+      const rows = this._idleBounded(
+        this.streamRows<R>(native, query, params),
+        this.streamIdleTimeoutOf(this.resolved()),
+        idle,
+      );
+      try {
+        yield* rows;
+      } catch (e) {
+        throw this.mapError(e, 'stream');
+      }
+    } catch (e) {
+      failure = { error: e };
+      throw e;
+    } finally {
+      const seconds = (performance.now() - startedAt) / 1000;
+      if (failure === undefined) {
+        // Read to its end, or broken off by the reader: the database answered.
+        graphdbMetrics.measured(this.name, 'stream', 'ok', seconds);
+        connection?.report();
+      } else {
+        const e = failure.error;
+        if (e !== idle.error) {
+          // A reader that stopped says nothing of the database's state.
+          connection?.report(e);
+        }
+        const result =
+          e instanceof GraphConflictError || e instanceof GraphConstraintError
+            ? 'conflict'
+            : 'error';
+        graphdbMetrics.measured(this.name, 'stream', result, seconds);
+      }
+    }
+  }
+
+  /**
+   * How many rows a stream reads at a time: `streamBatchRows` of the options,
+   * `GRAPHDB_DEFAULT_STREAM_BATCH_ROWS` when missing, `undefined` when `0` leaves it to the library.
+   */
+  protected streamBatchRowsOf(options: O): number | undefined {
+    const given = (options as GraphdbStreamOptions).streamBatchRows;
+    const rows = given ?? GRAPHDB_DEFAULT_STREAM_BATCH_ROWS;
+    return rows > 0 ? rows : undefined;
+  }
+
+  /**
+   * How long a stream waits for its reader to take the next row: `streamIdleTimeoutMs` of the
+   * options, `GRAPHDB_DEFAULT_STREAM_IDLE_TIMEOUT_MS` when missing; `0` turns it off.
+   */
+  protected streamIdleTimeoutOf(options: O): number {
+    return (
+      (options as GraphdbStreamOptions).streamIdleTimeoutMs ??
+      GRAPHDB_DEFAULT_STREAM_IDLE_TIMEOUT_MS
+    );
+  }
+
+  /**
+   * The rows of a driver's stream, ended when the reader takes no row for `idleMs`: a reader that
+   * just stops (an aborted response whose writer never ends the loop) would hold the session of the
+   * stream forever. The stream ends then, its session goes back at once, and the reader's next read
+   * throws `GraphTimeoutError`.
+   * @yields {R} Each row as it comes.
+   */
+  private async *_idleBounded<R>(
+    rows: AsyncGenerator<R>,
+    idleMs: number,
+    idle: { error?: GraphTimeoutError },
+  ): AsyncGenerator<R> {
+    let timer: NodeJS.Timeout | undefined;
+    let ended: Promise<unknown> | undefined;
+    let isDone = false;
+    try {
+      for (;;) {
+        const next = await rows.next();
+        if (next.done === true) {
+          isDone = true;
+          return;
+        }
+        if (idleMs > 0) {
+          timer = setTimeout(() => {
+            // The driver's stream is paused at a row: ending it now runs its cleanup.
+            ended = rows.return(undefined).catch(() => undefined);
+          }, idleMs);
+          timer.unref();
+        }
+        yield next.value;
+        clearTimeout(timer);
+        if (ended !== undefined) {
+          await ended;
+          idle.error = new GraphTimeoutError({
+            connection: this.name,
+            driver: this.tech,
+            op: 'stream',
+            streamIdleTimeoutMs: idleMs,
+          });
+          throw idle.error;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+      if (ended !== undefined) {
+        await ended;
+      } else if (!isDone) {
+        // Broken off by the reader, or failed: the driver's stream ends and cleans up.
+        await rows.return(undefined).catch(() => undefined);
+      }
+    }
+  }
+
+  /**
    * The value of a record: a small keyed text kept by the driver in the database itself (a
    * `LeyyoRecord` node, a `leyyo_graphdb_records` document), for leases and locks across processes
    * (`@leyyo/graphdb-migrate`); `undefined` when there is none.
@@ -873,26 +1057,69 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
           throw fail(e);
         }
         let isOpen = true;
+        const assertOpen = (): void => {
+          if (!isOpen) {
+            throw new DeveloperError(
+              'leyyo.graphdb.transaction-ended',
+              `A query ran after the transaction of ${this.name} ended`,
+              {
+                connection: this.name,
+                driver: this.tech,
+                hint: 'A transaction ends when its work ends: it is committed or rolled back then, and runs nothing more.',
+                fix: 'Await every tx.execute and read every tx.stream inside the work of transaction(...), and never keep tx for later.',
+              },
+            );
+          }
+        };
+        // The rows of a query of the transaction as they come; a read after its end is refused.
+        const streamOf = async function* <R>(
+          query: string,
+          params: GraphParams | undefined,
+        ): AsyncGenerator<R, void, undefined> {
+          assertOpen();
+          let rows: Iterator<R> | AsyncIterator<R> | undefined;
+          // Whether the driver's stream ended on its own (its last row, or its failure).
+          let isDone = false;
+          try {
+            for (;;) {
+              let next: IteratorResult<R>;
+              try {
+                rows ??=
+                  tx.stream === undefined
+                    ? (await tx.run<R>(query, params))[Symbol.iterator]()
+                    : tx.stream<R>(query, params)[Symbol.asyncIterator]();
+                next = await rows.next();
+              } catch (e) {
+                isDone = true;
+                throw fail(e);
+              }
+              if (next.done === true) {
+                isDone = true;
+                return;
+              }
+              yield next.value;
+              assertOpen();
+            }
+          } finally {
+            if (!isDone) {
+              // Broken off by the reader, or read after the end: the driver's stream cleans up.
+              await Promise.resolve()
+                .then(() => rows?.return?.())
+                .catch(() => undefined);
+            }
+          }
+        };
         const facade: GraphTransaction = {
           execute: async <R>(query: string, params?: GraphParams): Promise<GraphResult<R>> => {
-            if (!isOpen) {
-              throw new DeveloperError(
-                'leyyo.graphdb.transaction-ended',
-                `A query ran after the transaction of ${this.name} ended`,
-                {
-                  connection: this.name,
-                  driver: this.tech,
-                  hint: 'A transaction ends when its work ends: it is committed or rolled back then, and runs nothing more.',
-                  fix: 'Await every tx.execute inside the work of transaction(...), and never keep tx for later.',
-                },
-              );
-            }
+            assertOpen();
             try {
               return { rows: await tx.run<R>(query, params) };
             } catch (e) {
               throw fail(e);
             }
           },
+          stream: <R>(query: string, params?: GraphParams): AsyncIterable<R> =>
+            streamOf<R>(query, params),
         };
         let result: T;
         try {
@@ -971,6 +1198,21 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   protected abstract shut(native: N): Promise<void>;
   /** Runs one query and gives its rows. */
   protected abstract run<R>(native: N, query: string, params?: GraphParams): Promise<R[]>;
+  /**
+   * The rows of a query as they come; by default read whole through `run`. A driver whose library
+   * reads rows as they come overrides it, reads `streamBatchRowsOf(...)` rows from the server at a
+   * time and gives its session or cursor back in a `finally`, which runs when the rows end, the
+   * reader breaks off or a read fails.
+   * @yields {R} Each row.
+   */
+  protected async *streamRows<R>(
+    native: N,
+    query: string,
+    params?: GraphParams,
+  ): AsyncGenerator<R, void, undefined> {
+    yield* await this.run<R>(native, query, params);
+  }
+
   /** The error class of a library error; `undefined` for `GraphDatabaseError`. */
   protected abstract errorClassOf(e: unknown): GraphErrorClass | undefined;
 

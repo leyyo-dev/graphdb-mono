@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { Agent, type ClientRequest } from 'node:http';
 import { createServer, type Socket } from 'node:net';
+import { Readable } from 'node:stream';
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, transportPolicy } from '@leyyo/core';
@@ -41,7 +42,11 @@ const vertexId = (scope: string, id: number): number =>
 
 describe.skipIf(url === undefined)('Gremlin server', () => {
   graphSuite(2, {
-    attach: (name) => GraphdbGremlin.create(name).configure(server).attach(),
+    // Batches of 3 rows, so the streams of the suite read several batches from the server.
+    attach: (name) =>
+      GraphdbGremlin.create(name)
+        .configure({ ...server, streamBatchRows: 3 })
+        .attach(),
     dialect: {
       cleanup: async (db, scope) => {
         await db.execute('g.V().hasLabel(lbl).drop()', { lbl: scope });
@@ -62,6 +67,15 @@ describe.skipIf(url === undefined)('Gremlin server', () => {
           id: r.get('id') as number,
           name: r.get('name') as string,
         })),
+      streamAll: async function* (db, scope) {
+        const rows = db.stream<Map<string, unknown>>(
+          "g.V().hasLabel(lbl).order().by('rid').project('id', 'name').by('rid').by('name')",
+          { lbl: scope },
+        );
+        for await (const r of rows) {
+          yield { id: r.get('id') as number, name: r.get('name') as string };
+        }
+      },
       rename: async (db, scope, row) => {
         await db.execute("g.V().hasLabel(lbl).has('rid', rid).property(single, 'name', nm)", {
           lbl: scope,
@@ -134,6 +148,15 @@ describe.skipIf(txEnv['url'] === undefined)('Gremlin server with transactions', 
           id: r.get('id') as number,
           name: r.get('name') as string,
         })),
+      streamAll: async function* (db, scope) {
+        const rows = db.stream<Map<string, unknown>>(
+          "g.V().hasLabel(lbl).order().by('rid').project('id', 'name').by('rid').by('name')",
+          { lbl: scope },
+        );
+        for await (const r of rows) {
+          yield { id: r.get('id') as number, name: r.get('name') as string };
+        }
+      },
       rename: async (db, scope, row) => {
         await db.execute("g.V().hasLabel(lbl).has('rid', rid).property(single, 'name', nm)", {
           lbl: scope,
@@ -322,6 +345,70 @@ describe.skipIf(txEnv['url'] === undefined)('sessions', () => {
     } finally {
       await db.execute('g.V().hasLabel(lbl).drop()', { lbl: label });
     }
+  });
+});
+
+describe('streams without a server', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  test('[graphdb-t229] a stream asks for batches of streamBatchRows, gives the items of each result set and destroys its readable when the reader breaks off or the server fails', async () => {
+    const proto = gremlin.driver.Client.prototype;
+    vi.spyOn(proto, 'open').mockResolvedValue(undefined);
+    vi.spyOn(proto, 'close').mockResolvedValue(undefined);
+    vi.spyOn(proto, 'submit').mockResolvedValue(new gremlin.driver.ResultSet([1]));
+    const readables: Readable[] = [];
+    const requests: unknown[] = [];
+    /** What the next stream of the server fails with after its first batch. */
+    const server: { failure?: Error } = {};
+    vi.spyOn(proto, 'stream').mockImplementation((_script, _bindings, options) => {
+      requests.push(options);
+      const fail = server.failure;
+      const readable = Readable.from(
+        (async function* () {
+          // The stops of a courier's route in Velo, two per batch of the server.
+          yield new gremlin.driver.ResultSet(['stop-1', 'stop-2']);
+          await Promise.resolve();
+          if (fail !== undefined) {
+            throw fail;
+          }
+          yield new gremlin.driver.ResultSet(['stop-3', 'stop-4']);
+          yield new gremlin.driver.ResultSet(['stop-5']);
+        })(),
+      );
+      readables.push(readable);
+      return readable;
+    });
+    const db = GraphdbGremlin.create()
+      .configure({ url: 'ws://127.0.0.1:1/gremlin', streamBatchRows: 2, queryTimeoutMs: 4000 })
+      .attach();
+    await db.connect();
+    const read: string[] = [];
+    for await (const stop of db.stream<string>('g.V().hasLabel(lbl).values(n)', { lbl: 'Stop' })) {
+      read.push(stop);
+      if (stop === 'stop-3') {
+        break;
+      }
+    }
+    testMatch.same(read, ['stop-1', 'stop-2', 'stop-3']);
+    testMatch.same(requests, [{ evaluationTimeout: 4000, batchSize: 2 }]);
+    assert.equal(readables[0]?.destroyed, true);
+    server.failure = Object.assign(new Error('Server error: timed out (598)'), {
+      statusCode: 598,
+    });
+    const error = await testTool.rejectionOf(
+      (async () => {
+        for await (const stop of db.stream<string>('g.V().values(n)')) {
+          read.push(stop);
+        }
+      })(),
+    );
+    assert.ok(error instanceof GraphTimeoutError);
+    testMatch.like(error.params, { op: 'stream' });
+    assert.equal(readables[1]?.destroyed, true);
+    await db.close();
   });
 });
 

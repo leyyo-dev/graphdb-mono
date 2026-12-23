@@ -172,6 +172,19 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
   }
 
   /**
+   * ArcadeDB answers a command whole over HTTP (no cursor): the answer is read whole and its rows
+   * given one by one; the errors of the client name the operation `stream`.
+   * @yields {R} Each row of the answer.
+   */
+  protected override async *streamRows<R>(
+    native: ArcadeClient,
+    query: string,
+    params?: GraphParams,
+  ): AsyncGenerator<R, void, undefined> {
+    yield* await native.command<R>(query, params, { op: 'stream' });
+  }
+
+  /**
    * The document type `LeyyoRecord` of the records, with a UNIQUE index on `key`, created when
    * missing.
    */

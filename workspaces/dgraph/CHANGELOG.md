@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-23)
+
+graphdb: stream reads a large answer row by row on the connection and in a transaction (graphdb-6)
+
 ## 2.0.22 (2026-12-18)
 
 graphdb: Dgraph writes and transactions (graphdb-5)

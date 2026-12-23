@@ -171,6 +171,35 @@ Gremlin on a graph that has them (a session of its own); Dgraph, Neptune and a G
 without them (TinkerGraph) refuse with `leyyo.graphdb.no-transactions` (see `docs/design.md`
 section 7).
 
+## Streams
+
+```ts
+for await (const stop of graphs.get('main').stream<Stop>('MATCH (s:Stop) RETURN s.no AS no')) {
+  await index.add(stop);
+}
+```
+
+`stream(query, params?)` gives the rows of an answer too large to hold at once, one by one. The
+driver reads `streamBatchRows` rows from the server at a time (1000 by default, `0` leaves it to
+the library) and asks for more only when the loop does. Nothing runs before the first row is asked
+for. Breaking off the loop, an error in it or the last row gives the session or cursor back; a
+reader that takes no row for `streamIdleTimeoutMs` (60 seconds by default, `0` turns it off) loses
+the stream and its next read is `GraphTimeoutError`. A failed read is mapped like an error of
+`execute`, with `op: 'stream'`, and a stream is one `stream` operation in the metrics.
+`tx.stream(...)` reads inside a transaction.
+
+| Driver          | `stream`                                                                                 |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| Neo4j, Memgraph | batches pulled as the loop reads (`fetchSize`); `queryTimeoutMs` runs until the last row |
+| ArangoDB        | a streaming cursor read batch by batch (`batchSize`), killed when the loop leaves        |
+| Gremlin         | batches as the server sends them (`batchSize`); a slow reader does not slow the server   |
+| ArcadeDB        | the answer read whole, its rows one by one                                               |
+| Neptune         | the answer read whole, its rows one by one                                               |
+| Dgraph          | the answer read whole: one row                                                           |
+| Memory graph    | refused, as `execute` is (`leyyo.graphdb.memory.no-query`)                               |
+
+See `docs/design.md` section 13.
+
 ## Records
 
 `getRecord(key)` and `setRecordIf(key, expected, next)` keep small texts by key in the database
@@ -256,7 +285,8 @@ and idle until an optional connection opens, while a required one is opened by t
 | `graphdb_operations_total`           | `connection`, `op`, `result` |
 | `graphdb_operation_duration_seconds` | `connection`, `op`           |
 
-`op` is `connect`, `execute` or `ping` (the health check, kept apart from `execute`); `result` is
+`op` is `connect`, `execute`, `stream` (one per stream, however many rows), `transaction`,
+`get-record`, `set-record` or `ping` (the health check, kept apart from `execute`); `result` is
 `ok`, `conflict` (`GraphConflictError` or `GraphConstraintError`) or `error`. They are measured in
 the base, so every driver has them. The labels never hold the query, its parameters, node ids or
 graph labels (graphdb-t87).

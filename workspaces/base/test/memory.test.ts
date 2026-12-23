@@ -58,6 +58,27 @@ graphSuite(6, {
 const names = (nodes: readonly MemoryNode[] | undefined): unknown[] =>
   (nodes ?? []).map((n) => n.properties['name']);
 
+describe('memory graph streams', () => {
+  afterEach(() => {
+    graphs.$testReset();
+  });
+
+  test('[graphdb-t227] the memory graph runs no query language: a stream is refused as execute is, at its first read', async () => {
+    const db = GraphdbMemory.create('routes').configure({}).attach();
+    await db.connect();
+    const rows = db.stream('MATCH (s:Stop) RETURN s')[Symbol.asyncIterator]();
+    assert.equal(
+      await testTool.rejectionCodeOf(() => rows.next()),
+      'leyyo.graphdb.memory.no-query',
+    );
+    assert.equal(
+      await testTool.rejectionCodeOf(() => db.execute('MATCH (s:Stop) RETURN s')),
+      'leyyo.graphdb.memory.no-query',
+    );
+    await db.close();
+  });
+});
+
 describe('memory graph', () => {
   let db: GraphdbMemory;
   let graph: MemoryGraph;

@@ -25,7 +25,11 @@ const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('Neo4j server', () => {
   graphSuite(2, {
-    attach: (name) => GraphdbNeo4j.create(name).configure(server).attach(),
+    // Batches of 3 rows, so the streams of the suite read several batches from the server.
+    attach: (name) =>
+      GraphdbNeo4j.create(name)
+        .configure({ ...server, streamBatchRows: 3 })
+        .attach(),
     dialect: {
       prepare: async (db, scope) => {
         await db.execute(
@@ -45,6 +49,10 @@ describe.skipIf(url === undefined)('Neo4j server', () => {
             `MATCH (n:${scope}) RETURN n.id AS id, n.name AS name ORDER BY n.id`,
           )
         ).rows,
+      streamAll: (db, scope) =>
+        db.stream<GraphSuiteRow>(
+          `MATCH (n:${scope}) RETURN n.id AS id, n.name AS name ORDER BY n.id`,
+        ),
       rename: async (db, scope, row) => {
         await db.execute(`MATCH (n:${scope} {id: $id}) SET n.name = $name`, { ...row });
       },
@@ -459,5 +467,80 @@ describe('integers of the rows', () => {
     await lossy.connect();
     assert.equal((configs[1] as Record<string, unknown>)['disableLosslessIntegers'], true);
     await lossy.close();
+  });
+});
+
+describe('streams without a server', () => {
+  afterEach(() => {
+    graphs.$testReset();
+    vi.restoreAllMocks();
+  });
+
+  test('[graphdb-t228] a stream pulls with fetchSize, cancels its result when the reader breaks off and closes its session; a failed pull closes it too', async () => {
+    const sessions: { config: Record<string, unknown>; isClosed: boolean }[] = [];
+    const state = { pulled: 0, canceled: 0, failAt: 0 };
+    const driver = {
+      verifyConnectivity: () => Promise.resolve({}),
+      session: (sessionConfig: Record<string, unknown>) => {
+        const session = { config: sessionConfig, isClosed: false };
+        sessions.push(session);
+        return {
+          run: () => ({
+            [Symbol.asyncIterator]: () => ({
+              next: () => {
+                state.pulled += 1;
+                if (state.pulled === state.failAt) {
+                  return Promise.reject(
+                    Object.assign(new Error('gone'), { code: 'ServiceUnavailable' }),
+                  );
+                }
+                return Promise.resolve({
+                  done: false,
+                  value: { toObject: () => ({ stop: state.pulled }) },
+                });
+              },
+              return: () => {
+                state.canceled += 1;
+                return Promise.resolve({ done: true, value: undefined });
+              },
+            }),
+          }),
+          close: () => {
+            session.isClosed = true;
+            return Promise.resolve();
+          },
+        };
+      },
+      close: () => Promise.resolve(),
+    };
+    vi.spyOn(neo4j, 'driver').mockReturnValue(driver as unknown as ReturnType<typeof neo4j.driver>);
+    const db = GraphdbNeo4j.create()
+      .configure({ url: 'neo4j://localhost', streamBatchRows: 250 })
+      .attach();
+    await db.connect();
+    // The stops of a courier's route in Velo, an answer without an end here.
+    for await (const row of db.stream<{ stop: number }>('MATCH (s:Stop) RETURN s.no AS stop')) {
+      if (row.stop === 3) {
+        break;
+      }
+    }
+    assert.equal(state.pulled, 3);
+    assert.equal(state.canceled, 1);
+    testMatch.like(sessions[0], { config: { fetchSize: 250 }, isClosed: true });
+    state.pulled = 0;
+    state.failAt = 2;
+    const error = await testTool.rejectionOf(
+      (async () => {
+        for await (const row of db.stream('MATCH (s:Stop) RETURN s.no AS stop')) {
+          assert.ok(row);
+        }
+      })(),
+    );
+    assert.ok(error instanceof GraphUnavailableError);
+    testMatch.like(error.params, { op: 'stream' });
+    // A result that failed is not canceled again; its session is closed.
+    assert.equal(state.canceled, 1);
+    testMatch.like(sessions[1], { isClosed: true });
+    await db.close();
   });
 });

@@ -286,15 +286,85 @@ suite's write and transaction tests.
 
 **graphdb-u17** graphdb-t208, graphdb-t209, graphdb-t210, graphdb-t47, graphdb-t48
 
-## Large answers as streams (planned, todo [6])
+## Large answers as streams (2026-12-23)
 
-**Situation.** `execute` collects every row of an answer into `rows`. A query over a large part
-of the graph holds it all in memory.
+**Situation.** Velo exports every stop of a region's routes for the night's reindex: millions of
+rows. `execute` collects every row of an answer into `rows`, so the export holds it all in memory,
+and each library streams differently (the async iterator of a Neo4j result, the batches of an
+ArangoDB cursor, a readable of Gremlin).
 
-**Planned.** Answers as a stream, on each library's own streaming (Neo4j `session.run`, ArangoDB
-cursor batches, Gremlin `client.stream`).
+**In NestJS.** Nothing for graphs. The team writes the session, the cursor and their cleanup per
+library, and a `break` that forgets to close the session leaks it.
 
-**graphdb-u18**
+**What Leyyo offers.** `stream(query, params?)`, an `AsyncIterable` of rows, like `stream` of
+`@leyyo/sql`:
+
+```ts
+for await (const stop of routes.stream<Stop>('MATCH (s:Stop) RETURN s.no AS no, s.at AS at')) {
+  await index.add(stop);
+}
+```
+
+**What it brings.**
+
+- The driver reads `streamBatchRows` rows at a time (1000 by default) and asks for more only when
+  the loop does, so memory stays at one batch and a slow reader slows the server (Neo4j, Memgraph,
+  ArangoDB).
+- The same code on every driver: a database that answers whole (ArcadeDB, Neptune, Dgraph) is read
+  whole and gives its rows one by one.
+- One `stream` operation in the metrics however many rows; a failed read is the same error class
+  as for `execute`, with `op: 'stream'`.
+
+**graphdb-u18** graphdb-t216, graphdb-t218, graphdb-t221, graphdb-t222, graphdb-t223,
+graphdb-t225, graphdb-t227, graphdb-t228, graphdb-t229
+
+## A stream that gives its session back (2026-12-23)
+
+**Situation.** The export stops at the first stop that fails its check, or the HTTP client that
+asked for it goes away and the loop never runs again. Either way the session or cursor of the
+query must not stay open.
+
+**In NestJS.** Hand-written `try` / `finally` around each library's cursor; nothing notices a
+reader that just stops.
+
+**What Leyyo offers.** Breaking off the loop (or an error in it) ends the query and gives the
+session back; a reader that takes no row for `streamIdleTimeoutMs` (60 s by default) loses the
+stream, and its next read is `GraphTimeoutError`.
+
+**What it brings.**
+
+- No leaked sessions after `break`, `return` or a `throw` in the loop.
+- A reader that vanished frees the session within the idle limit, and the connection is not
+  marked down for it.
+
+**graphdb-u230** graphdb-t217, graphdb-t219, graphdb-t224
+
+## A stream inside a transaction (2026-12-23)
+
+**Situation.** A dispatcher moves every parcel of a closed depot to another one: it reads the
+parcels as a stream and writes each move, all or nothing.
+
+**What Leyyo offers.** `tx.stream(query, params?)` reads inside the transaction, next to
+`tx.execute`:
+
+```ts
+await graph.transaction(async (tx) => {
+  for await (const parcel of tx.stream<Parcel>(
+    'MATCH (p:Parcel {depot: $from}) RETURN p.id AS id',
+    { from },
+  )) {
+    await tx.execute('MATCH (p:Parcel {id: $id}) SET p.depot = $to', { id: parcel.id, to });
+  }
+});
+```
+
+**What it brings.**
+
+- The stream reads what the transaction reads; a read after the work ended is the developer error
+  `leyyo.graphdb.transaction-ended`.
+- A driver whose transaction has no stream of its own reads whole, so the code stays the same.
+
+**graphdb-u231** graphdb-t220, graphdb-t226
 
 ## Locks across processes in the graph: `getRecord` and `setRecordIf` (2026-11-20)
 

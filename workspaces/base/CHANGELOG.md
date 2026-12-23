@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.43 (2026-12-23)
+
+graphdb: stream reads a large answer row by row on the connection and in a transaction (graphdb-6)
+
 ## 2.0.42 (2026-12-18)
 
 graphdb: ArcadeDB and Neptune send through HttpClient of @leyyo/http (graphdb-207)

@@ -21,7 +21,8 @@ Out of scope, for good or for now:
 - **Environment variables.** The application reads its config and passes the values; no package
   reads `process.env`.
 - **OGMs, migrations, schema management.**
-- **Transactions, streams, batches.** The application uses `native` (see `todo.md`).
+- **Batches.** The application uses `native` (see `todo.md`). Transactions came 2026-11-11
+  (section 7), streams 2026-12-23 (section 13).
 - **Ping loops.** Health checks and metrics go through the contracts of `@leyyo/core`
   (`healthChecks`, `metricFactory`), which `@leyyo/app-infra` plugs into (decision 11).
 
@@ -320,6 +321,9 @@ options?)` attaches a `GraphdbHook` (`= SourceHook`) or a transport; the base te
     unless it is eager, the drivers load their library with `await import(...)` when it opens, and
     each driver re-exports its library from its `/sdk` entry only (section 12).
 
+16. **Streams** (2026-12-23, todo graphdb-6). `stream(query, params?)` gives the rows as an
+    `AsyncIterable`, the shape and the names of leyyo/sql-mono's `stream`; section 13.
+
 ## 12. When a connection opens (decided 2026-11-27)
 
 - `GraphHost` reads and checks the options of every attached connection at bootstrap, so a missing
@@ -348,3 +352,81 @@ options?)` attaches a `GraphdbHook` (`= SourceHook`) or a transport; the base te
   call opens a connection again.
 - The migrations and seeds of `@leyyo/graphdb-migrate` that run at start open only the connections
   they have steps for.
+
+## 13. Streams (decided 2026-12-23, todo graphdb-6)
+
+`execute` holds the whole answer in `rows`. A query over a large part of the graph (an export, a
+reindex) is read with `stream` instead, the same shape and names as `stream` of leyyo/sql-mono
+(`stream`, `streamRows`, `streamIdleTimeoutMs`), so the data packages read alike:
+
+```ts
+interface GraphExecutor {
+  execute<R>(query: string, params?: GraphParams): Promise<GraphResult<R>>;
+  stream<R>(query: string, params?: GraphParams): AsyncIterable<R>; // the connection and tx
+}
+
+for await (const stop of graphs.get('main').stream<Stop>('MATCH (s:Stop) RETURN s.no AS no')) {
+  if (isEnough(stop)) break; // ends the query, gives the session back
+}
+```
+
+- **Rows, not batches.** The loop gets one row at a time, what a row is being the driver's as for
+  `execute`. The driver reads `streamBatchRows` rows from the server at a time (1000 by default, the
+  default fetch size of neo4j-driver and batch size of an ArangoDB cursor; `0` leaves it to the
+  library; at most 1000000) and asks for the next batch only when the loop wants more: the reader's
+  pace is the backpressure, and at most one batch waits in memory. The option counts rows and says
+  so in its name; `<PREFIX>_STREAM_BATCH_ROWS` in the configs that extend `GraphdbServerConfig`.
+- **Lazy.** Nothing runs before the first row is asked for (an async generator); a connection left
+  for its first call opens there, and a closed one fails there with `GraphUnavailableError`.
+- **Release.** The driver's stream gives its session or cursor back in a `finally`, which runs when
+  the rows end, the loop breaks off (`break`, `return`, a `throw` of the loop's body) or a read
+  fails. An error of the loop's body comes out as it is.
+- **A reader that just stops.** A response whose client went away never ends its loop, and would
+  hold the session forever. A reader that takes no row for `streamIdleTimeoutMs` (60 s by default,
+  as in sql-mono; `0` turns it off) loses the stream: the session goes back at once and the
+  reader's next read is `GraphTimeoutError` (`op: 'stream'`, `streamIdleTimeoutMs`). It says
+  nothing of the database, so it never marks an optional connection down.
+- **Time limits.** There is no per-call deadline or abort signal in this package (`execute` has
+  none either); the limit of a stream is the connection's `queryTimeoutMs`, kept by the server as
+  for `execute`, and breaking off the loop is the caller's abort. On Neo4j and Memgraph the limit
+  is the transaction's, so it runs until the last row is read: a stream that takes longer needs a
+  longer `queryTimeoutMs`. Each pull of a batch is also within the client's own bound (Neo4j's
+  grace, Gremlin's request timeout), so a server that stops answering mid-stream fails the read.
+- **Errors and metrics.** A failed read is mapped like an error of `execute`, with `op: 'stream'`.
+  A stream is one operation, `stream`, in `graphdb_operations_total` and
+  `graphdb_operation_duration_seconds`, from the first row asked for to the end of the loop, however
+  many rows it read; a loop broken off is `ok`. Never one count per row.
+- **In a transaction.** `tx.stream` reads inside the transaction (it sees what `tx.execute` sees)
+  and is part of the `transaction` operation, not measured on its own, like `tx.execute`. A read
+  after the work ended is `leyyo.graphdb.transaction-ended`, and the driver's stream is ended.
+  `GraphNativeTransaction.stream` is optional: without it the base reads whole through `run`. The
+  idle limit does not apply there: the transaction holds its session anyway.
+- **Drivers without a server-side cursor read whole** and give the rows one by one; they do not
+  refuse. This is what sql-mono does (`streamRows` reads through `run` by default), so code written
+  against `stream` runs on every driver and gets the bounded memory where the database can give
+  it. Refusing would make every caller branch on the driver for no gain: the answer of these
+  databases arrives whole whatever the client does. There is no features mechanism in this
+  repository to declare it through (the drivers differ by documented tables, as for transactions);
+  the table below is the declaration.
+
+| Driver          | `stream`                                                                                                                                                                                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Neo4j, Memgraph | the async iterator of `session.run` on a session with `fetchSize: streamBatchRows`; real backpressure (Bolt `PULL n`); a reader that leaves cancels the result and the session closes, which discards the rest on the server                                                            |
+| ArangoDB        | a streaming cursor (`stream: true`, `batchSize: streamBatchRows`), read batch by batch (`cursor.batches.next()`); its `ttl` is the idle limit and 5 s (at least the server's 30 s), so the server never drops it before the stream would; killed when the reader leaves or a read fails |
+| Gremlin         | `client.stream` with `batchSize: streamBatchRows`: rows come as the server sends its batches, but the protocol has no pull, so a slow reader does not slow the server and what came waits in memory; a reader that leaves stops reading, the server sends the rest, which is dropped    |
+| ArcadeDB        | whole: one HTTP answer                                                                                                                                                                                                                                                                  |
+| Neptune         | whole: one HTTPS answer                                                                                                                                                                                                                                                                 |
+| Dgraph          | whole: a DQL answer is one row                                                                                                                                                                                                                                                          |
+| Memory graph    | none: it runs no query language, so `stream` refuses as `execute` does (`leyyo.graphdb.memory.no-query`)                                                                                                                                                                                |
+
+Edge cases weighed:
+
+- A second query of a Neo4j transaction while a stream of it is half read makes neo4j-driver buffer
+  the rest of the stream; read it to its end or break off first.
+- A stream of a transaction left half read when the work ends: the transaction commits; the
+  stream's next read is refused and its cursor ended (ArangoDB's cursor would otherwise go with
+  its `ttl`).
+- In an ArangoDB transaction every cursor request (the query, each batch, the kill) goes through
+  `trx.step`.
+- The base tests run the contract on the fake driver (a cursor that counts its reads and its
+  release); the shared suite streams on every driver with a server, in batches of 3 rows.

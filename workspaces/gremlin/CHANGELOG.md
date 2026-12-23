@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.25 (2026-12-23)
+
+graphdb: stream reads a large answer row by row on the connection and in a transaction (graphdb-6)
+
 ## 2.0.24 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

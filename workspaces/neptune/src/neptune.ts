@@ -168,6 +168,19 @@ export class GraphdbNeptune extends GraphdbBase<
     return native.openCypher<R>(query, params, { op: 'execute' });
   }
 
+  /**
+   * Neptune answers an openCypher query whole over HTTPS (no cursor): the answer is read whole and
+   * its rows given one by one; the errors of the client name the operation `stream`.
+   * @yields {R} Each row of the answer.
+   */
+  protected override async *streamRows<R>(
+    native: NeptuneClient,
+    query: string,
+    params?: GraphParams,
+  ): AsyncGenerator<R, void, undefined> {
+    yield* await native.openCypher<R>(query, params, { op: 'stream' });
+  }
+
   protected async readRecord(native: NeptuneClient, key: string): Promise<string | undefined> {
     const rows = await native.openCypher<{ value: unknown }>(
       RECORD_QUERIES.read,

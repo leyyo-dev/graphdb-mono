@@ -57,6 +57,9 @@ const ERROR_NUMS: Readonly<Record<number, GraphErrorClass>> = {
 /** The collection of the records (`getRecord`, `setRecordIf`). */
 const RECORDS = 'leyyo_graphdb_records';
 
+/** How many seconds a streaming cursor outlives the idle limit of its stream on the server. */
+const CURSOR_TTL_GRACE_S = 5;
+
 /** The error number of a unique constraint violation (an insert of a key that exists). */
 const UNIQUE_VIOLATED = 1210;
 
@@ -196,6 +199,67 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
   }
 
   /**
+   * The items of a streaming cursor (`stream: true`: the server computes the answer as it is read,
+   * never whole), `streamBatchRows` at a time (`batchSize`); the next batch is asked for only when
+   * the reader took the last one. The cursor is killed when the reader breaks off or a read fails;
+   * one read to its end is removed by the server.
+   * @returns The items of the cursor, one by one.
+   */
+  protected override streamRows<R>(
+    native: Database,
+    query: string,
+    params?: GraphParams,
+  ): AsyncGenerator<R, void, undefined> {
+    return this._cursorRows<R>(native, query, params, (work) => work());
+  }
+
+  /**
+   * The items of a streaming cursor, each request to the server made through `step` (as it is for
+   * a query of the connection, `trx.step` for one of a transaction).
+   * @yields {R} Each item of the cursor.
+   */
+  private async *_cursorRows<R>(
+    native: Database,
+    query: string,
+    params: GraphParams | undefined,
+    step: <T>(work: () => Promise<T>) => Promise<T>,
+  ): AsyncGenerator<R, void, undefined> {
+    const batchRows = this.streamBatchRowsOf(this.resolved());
+    const idleMs = this.streamIdleTimeoutOf(this.resolved());
+    const cursor = await step(() =>
+      native.query<R>(
+        query,
+        { ...params },
+        {
+          ...this._queryOptions(),
+          stream: true,
+          ...(batchRows === undefined ? {} : { batchSize: batchRows }),
+          // The server drops a cursor nobody asked for `ttl` seconds (30 by default): it must
+          // outlive a reader as slow as the stream allows (`streamIdleTimeoutMs`).
+          ...(idleMs > 0
+            ? { ttl: Math.max(30, Math.ceil(idleMs / 1000) + CURSOR_TTL_GRACE_S) }
+            : {}),
+        },
+      ),
+    );
+    const batches = cursor.batches;
+    try {
+      while (batches.hasNext) {
+        const batch = await step(() => batches.next());
+        if (batch === undefined) {
+          return;
+        }
+        yield* batch;
+      }
+    } finally {
+      if (batches.hasMore) {
+        // Broken off or failed with batches left on the server: the cursor is given back.
+        await step(() => batches.kill()).catch(() => undefined);
+      }
+    }
+  }
+
+  /**
    * The limits of a query: ArangoDB kills it after `queryTimeoutMs` itself (`maxRuntime`, in whole
    * seconds; error 1500), and arangojs waits that long and a grace for the answer (`timeout`), so
    * a query is never left running on the server after the client gave up on it.
@@ -226,6 +290,8 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
     return {
       run: <R>(query: string, params?: GraphParams): Promise<R[]> =>
         trx.step(async () => (await native.query<R>(query, { ...params }, queryOptions)).all()),
+      stream: <R>(query: string, params?: GraphParams): AsyncIterable<R> =>
+        this._cursorRows<R>(native, query, params, (work) => trx.step(work)),
       commit: async () => {
         await trx.commit();
       },

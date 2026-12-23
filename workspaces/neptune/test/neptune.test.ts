@@ -56,6 +56,10 @@ describe.skipIf(url === undefined)('Neptune cluster', () => {
             `MATCH (n:${scope}) RETURN n.id AS id, n.name AS name ORDER BY n.id`,
           )
         ).rows,
+      streamAll: (db, scope) =>
+        db.stream<GraphSuiteRow>(
+          `MATCH (n:${scope}) RETURN n.id AS id, n.name AS name ORDER BY n.id`,
+        ),
       rename: async (db, scope, row) => {
         await db.execute(`MATCH (n:${scope} {id: $id}) SET n.name = $name`, { ...row });
       },

@@ -2,7 +2,7 @@ import { metricFactory, testResets, type MetricCounter, type MetricHistogram } f
 
 /** An operation of a graph connection that is measured. */
 export type GraphOperation =
-  'connect' | 'execute' | 'ping' | 'transaction' | 'get-record' | 'set-record';
+  'connect' | 'execute' | 'stream' | 'ping' | 'transaction' | 'get-record' | 'set-record';
 
 /**
  * How an operation ended; `conflict` for a `GraphConflictError` or a `GraphConstraintError` (409),

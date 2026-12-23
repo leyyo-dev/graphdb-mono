@@ -29,7 +29,11 @@ const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('ArangoDB server', () => {
   graphSuite(2, {
-    attach: (name) => GraphdbArango.create(name).configure(server).attach(),
+    // Batches of 3 rows, so the streams of the suite read several batches from the server.
+    attach: (name) =>
+      GraphdbArango.create(name)
+        .configure({ ...server, streamBatchRows: 3 })
+        .attach(),
     dialect: {
       prepare: async (db, scope) => {
         await (db.native as Database).createCollection(scope);
@@ -50,6 +54,10 @@ describe.skipIf(url === undefined)('ArangoDB server', () => {
             { '@c': scope },
           )
         ).rows,
+      streamAll: (db, scope) =>
+        db.stream<GraphSuiteRow>('FOR d IN @@c SORT d.id RETURN { id: d.id, name: d.name }', {
+          '@c': scope,
+        }),
       rename: async (db, scope, row) => {
         await db.execute('UPDATE TO_STRING(@id) WITH { name: @name } IN @@c', {
           '@c': scope,

@@ -23,7 +23,11 @@ const server = { ...env, url: url ?? '' };
 
 describe.skipIf(url === undefined)('Memgraph server', () => {
   graphSuite(2, {
-    attach: (name) => GraphdbMemgraph.create(name).configure(server).attach(),
+    // Batches of 3 rows, so the streams of the suite read several batches from the server.
+    attach: (name) =>
+      GraphdbMemgraph.create(name)
+        .configure({ ...server, streamBatchRows: 3 })
+        .attach(),
     dialect: {
       prepare: async (db, scope) => {
         await db.execute(`CREATE CONSTRAINT ON (n:${scope}) ASSERT n.id IS UNIQUE`);
@@ -41,6 +45,10 @@ describe.skipIf(url === undefined)('Memgraph server', () => {
             `MATCH (n:${scope}) RETURN n.id AS id, n.name AS name ORDER BY n.id`,
           )
         ).rows,
+      streamAll: (db, scope) =>
+        db.stream<GraphSuiteRow>(
+          `MATCH (n:${scope}) RETURN n.id AS id, n.name AS name ORDER BY n.id`,
+        ),
       rename: async (db, scope, row) => {
         await db.execute(`MATCH (n:${scope} {id: $id}) SET n.name = $name`, { ...row });
       },

@@ -23,6 +23,16 @@ export interface FakeClient {
   isClosed: boolean;
 }
 
+/** A cursor of the fake library, as a stream left it. */
+export interface FakeCursor {
+  /** The batch size the stream asked for. */
+  readonly batchRows: number | undefined;
+  /** How many rows were read from it. */
+  read: number;
+  /** Whether it was given back. */
+  isReleased: boolean;
+}
+
 /** The kinds of the fake library's errors. */
 type FakeKind = 'constraint' | 'conflict' | 'unavailable' | 'auth' | 'timeout' | 'quota' | 'other';
 
@@ -135,6 +145,47 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
     return Promise.resolve((next ?? []) as R[]);
   }
 
+  /** When set, `stream` reads these rows from a cursor of the fake library, never through `run`. */
+  streamSource: unknown[] | undefined;
+  /** When set, the cursor fails with it after its rows. */
+  streamFailure: Error | undefined;
+  /** Every cursor the fake library opened, in order. */
+  readonly cursors: FakeCursor[] = [];
+
+  protected override async *streamRows<R>(
+    native: FakeClient,
+    query: string,
+    params?: GraphParams,
+  ): AsyncGenerator<R, void, undefined> {
+    if (this.streamSource === undefined) {
+      yield* super.streamRows<R>(native, query, params);
+      return;
+    }
+    yield* this.cursorRows<R>(this.streamSource);
+  }
+
+  /** The rows of a cursor of the fake library: released when it ends, is left or fails. */
+  protected async *cursorRows<R>(rows: unknown[]): AsyncGenerator<R, void, undefined> {
+    const cursor: FakeCursor = {
+      batchRows: this.streamBatchRowsOf(this.resolved()),
+      read: 0,
+      isReleased: false,
+    };
+    this.cursors.push(cursor);
+    try {
+      for (const row of rows) {
+        await Promise.resolve();
+        cursor.read += 1;
+        yield row as R;
+      }
+      if (this.streamFailure !== undefined) {
+        throw this.streamFailure;
+      }
+    } finally {
+      cursor.isReleased = true;
+    }
+  }
+
   protected errorClassOf(e: unknown): GraphErrorClass | undefined {
     if (!isFakeLibraryError(e)) {
       return undefined;
@@ -157,6 +208,11 @@ export class FakeDatabase extends GraphdbBase<FakeClient, GraphdbServerOptions> 
   protected override begin(native: FakeClient): Promise<GraphNativeTransaction> {
     return Promise.resolve({
       run: <R>(query: string, params?: GraphParams) => this.run<R>(native, query, params),
+      ...(this.streamSource === undefined
+        ? {}
+        : {
+            stream: <R>(): AsyncIterable<R> => this.cursorRows<R>(this.streamSource ?? []),
+          }),
       commit: () => Promise.resolve(),
       rollback: () => Promise.resolve(),
     });

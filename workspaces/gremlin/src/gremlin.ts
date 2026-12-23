@@ -34,6 +34,12 @@ import { gremlinLibrary } from './gremlin-library.ts';
 /** The client of gremlin. */
 type GremlinClient = gremlin.driver.Client;
 
+/** The stream of `client.stream`: a readable of result sets, one per batch of the server. */
+interface GremlinReadable extends AsyncIterable<gremlin.driver.ResultSet> {
+  on(event: 'error', listener: (e: unknown) => void): this;
+  destroy(): void;
+}
+
 /** The options of gremlin's `Client`, as far as Leyyo knows them; others pass through. */
 export interface GremlinClientOptions {
   /** The traversal source on the server; `g` when missing. */
@@ -331,6 +337,56 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
   }
 
   /**
+   * The items of a script as the server sends them (`client.stream`), in result sets of
+   * `streamBatchRows` (`batchSize` of the request). The Gremlin protocol has no pull: the server sends
+   * its batches as fast as the socket takes them, so the first rows come before the last are
+   * computed, but a slow reader does not slow the server down and the batches that came wait in
+   * memory. A reader that breaks off stops reading; the server still sends the rest, which is
+   * dropped. Each wait for a batch is within the request timeout.
+   * @returns The items of the result sets, one by one.
+   */
+  protected override streamRows<R>(
+    native: GremlinClient,
+    query: string,
+    params?: GraphParams,
+  ): AsyncGenerator<R, void, undefined> {
+    return this._itemsOf<R>(native, 'stream', query, params);
+  }
+
+  /**
+   * The items of a script of `client` (the connection's, or a session's) as they come.
+   * @yields {R} Each item of the result sets.
+   */
+  private async *_itemsOf<R>(
+    client: GremlinClient,
+    op: string,
+    query: string,
+    params: GraphParams | undefined,
+  ): AsyncGenerator<R, void, undefined> {
+    const batchRows = this.streamBatchRowsOf(this.resolved());
+    const evaluationTimeout = this._evaluationTimeoutMs();
+    const options = {
+      ...(evaluationTimeout === undefined ? {} : { evaluationTimeout }),
+      ...(batchRows === undefined ? {} : { batchSize: batchRows }),
+    } as gremlin.driver.RequestOptions;
+    const readable = client.stream(query, { ...params }, options) as GremlinReadable;
+    // An error after the reader left has nobody to tell.
+    readable.on('error', () => undefined);
+    const sets = readable[Symbol.asyncIterator]();
+    try {
+      for (;;) {
+        const next = await this._submit(client, op, () => sets.next());
+        if (next.done === true) {
+          return;
+        }
+        yield* next.value.toArray() as R[];
+      }
+    } finally {
+      readable.destroy();
+    }
+  }
+
+  /**
    * The evaluation timeout the server keeps: `queryTimeoutMs`, else the request timeout less a
    * grace (a tenth of it, at most 5 seconds), so a script the client gives up on is never left
    * running on the server (whose own default may be longer or off); none when neither limits.
@@ -490,6 +546,8 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     return {
       run: <R>(query: string, params?: GraphParams): Promise<R[]> =>
         this.run<R>(session, query, params),
+      stream: <R>(query: string, params?: GraphParams): AsyncIterable<R> =>
+        this._itemsOf<R>(session, 'transaction', query, params),
       commit: () => end('g.tx().commit()'),
       rollback: () => end('g.tx().rollback()'),
     };

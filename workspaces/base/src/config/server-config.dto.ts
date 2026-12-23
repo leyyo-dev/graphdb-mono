@@ -13,7 +13,7 @@ export class GraphdbPoolConfig implements GraphdbPoolOptions {
 
 /**
  * The fields of a graph server's config, `<PREFIX>_URL`, `_DATABASE`, `_USER`, `_PASSWORD`,
- * `_POOL_*`, `_CONNECT_TIMEOUT_MS`, `_QUERY_TIMEOUT_MS`, `_EAGER`, `_INSECURE_REASON`. A driver's config class extends it under
+ * `_POOL_*`, `_CONNECT_TIMEOUT_MS`, `_QUERY_TIMEOUT_MS`, `_STREAM_BATCH_ROWS`, `_STREAM_IDLE_TIMEOUT_MS`, `_EAGER`, `_INSECURE_REASON`. A driver's config class extends it under
  * its own `@Config`.
  */
 export class GraphdbServerConfig implements GraphdbServerOptions {
@@ -43,6 +43,18 @@ export class GraphdbServerConfig implements GraphdbServerOptions {
   /** How long a query may run. */
   @Field('leyyo.core.Integer | undefined')
   queryTimeoutMs: number | undefined;
+  /**
+   * `<PREFIX>_STREAM_BATCH_ROWS`: how many rows a stream reads from the server at a time; 1000 when
+   * missing, `0` leaves it to the library.
+   */
+  @Field('leyyo.core.Integer | undefined')
+  streamBatchRows: number | undefined;
+  /**
+   * `<PREFIX>_STREAM_IDLE_TIMEOUT_MS`: how long a stream waits for its reader to take the next
+   * row; 60000 when missing, `0` turns it off.
+   */
+  @Field('leyyo.core.Integer | undefined')
+  streamIdleTimeoutMs: number | undefined;
   /**
    * `<PREFIX>_EAGER`: the connection opens at start; off when missing (it opens on its first
    * call). `GRAPHDB_EAGER` wins over it.

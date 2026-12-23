@@ -16,7 +16,7 @@ import {
   type GraphParams,
   type GraphdbHook,
 } from '@leyyo/graphdb';
-import type { Config, Driver, Session } from 'neo4j-driver';
+import type { Config, Driver, Record as Neo4jRecord, Result, Session } from 'neo4j-driver';
 import { GraphdbNeo4jConfig, type GraphdbNeo4jOptions } from './config/neo4j.config.ts';
 import { neo4jLibrary, type Neo4jModule } from './neo4j-library.ts';
 
@@ -225,13 +225,92 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     }
   }
 
+  /**
+   * The records of an auto-commit query as the server sends them: the session pulls `streamBatchRows`
+   * records at a time (`fetchSize`) and asks for the next ones only as the reader takes them, so a
+   * slow reader slows the server down. The time limit of the query (`queryTimeoutMs`, the
+   * transaction's `timeout`) runs until the last row is read: a stream that takes longer needs a
+   * longer one. The session is closed when the rows end, the reader breaks off (the rest is
+   * discarded on the server) or a read fails.
+   * @yields {R} Each record as an object.
+   */
+  protected override async *streamRows<R>(
+    native: Driver,
+    query: string,
+    params?: GraphParams,
+  ): AsyncGenerator<R, void, undefined> {
+    const { database } = this.resolved();
+    const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
+    const batchRows = this.streamBatchRowsOf(this.resolved());
+    const session = native.session({
+      defaultAccessMode: this._neo4j.session.WRITE,
+      ...(database === undefined ? {} : { database }),
+      ...(batchRows === undefined ? {} : { fetchSize: batchRows }),
+    });
+    const lost = { isLost: false };
+    try {
+      yield* this._recordsOf<R>(native, 'stream', queryTimeoutMs, lost, () =>
+        session.run(
+          query,
+          this._paramsOf(params),
+          queryTimeoutMs === undefined ? undefined : { timeout: queryTimeoutMs },
+        ),
+      );
+    } finally {
+      await this._closeSession(session, lost.isLost);
+    }
+  }
+
+  /**
+   * The records of a result, pulled one batch at a time, each pull within the client's limit
+   * (`_bounded`); a pull without an answer sets `lost.isLost`. A reader that breaks off cancels the
+   * result, so nothing more is pulled.
+   * @yields {R} Each record as an object.
+   */
+  private async *_recordsOf<R>(
+    native: Driver,
+    op: string,
+    queryTimeoutMs: number | undefined,
+    lost: { isLost: boolean },
+    start: () => Result,
+  ): AsyncGenerator<R, void, undefined> {
+    let records: AsyncIterator<Neo4jRecord> | undefined;
+    let isDone = false;
+    try {
+      const opened = start()[Symbol.asyncIterator]();
+      records = opened;
+      for (;;) {
+        const next = await this._bounded(native, op, queryTimeoutMs, () => opened.next());
+        if (next.done === true) {
+          isDone = true;
+          return;
+        }
+        yield this._rowOf(next.value.toObject()) as R;
+      }
+    } catch (e) {
+      isDone = true;
+      lost.isLost ||= e instanceof GraphTimeoutError;
+      throw e;
+    } finally {
+      if (!isDone && records?.return !== undefined) {
+        // Broken off by the reader: the result is canceled; a failure of it has nobody to tell.
+        const canceling = records.return();
+        await this._bounded(native, op, queryTimeoutMs, () => canceling).catch((e: unknown) => {
+          lost.isLost ||= e instanceof GraphTimeoutError;
+        });
+      }
+    }
+  }
+
   /** A transaction of a session of its own, closed when it is committed or rolled back. */
   protected override async begin(native: Driver): Promise<GraphNativeTransaction> {
     const { database } = this.resolved();
     const queryTimeoutMs = this.queryTimeoutOf(this.resolved());
+    const batchRows = this.streamBatchRowsOf(this.resolved());
     const session = native.session({
       defaultAccessMode: this._neo4j.session.WRITE,
       ...(database === undefined ? {} : { database }),
+      ...(batchRows === undefined ? {} : { fetchSize: batchRows }),
     });
     let tx;
     try {
@@ -246,12 +325,12 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     }
     const open = tx;
     // A step without an answer leaves the session to the system: its connection is lost.
-    let isLost = false;
+    const lost = { isLost: false };
     const bounded = async <T>(work: () => Promise<T>): Promise<T> => {
       try {
         return await this._bounded(native, 'transaction', queryTimeoutMs, work);
       } catch (e) {
-        isLost ||= e instanceof GraphTimeoutError;
+        lost.isLost ||= e instanceof GraphTimeoutError;
         throw e;
       }
     };
@@ -260,20 +339,26 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
         (await bounded(() => open.run(query, this._paramsOf(params)))).records.map(
           (r) => this._rowOf(r.toObject()) as R,
         ),
+      // The session pulls `fetchSize` records at a time; a second query of the transaction while a
+      // stream is half read makes the driver buffer the rest of the stream.
+      stream: <R>(query: string, params?: GraphParams): AsyncIterable<R> =>
+        this._recordsOf<R>(native, 'transaction', queryTimeoutMs, lost, () =>
+          open.run(query, this._paramsOf(params)),
+        ),
       commit: async () => {
         try {
           await bounded(() => open.commit());
         } finally {
-          await this._closeSession(session, isLost);
+          await this._closeSession(session, lost.isLost);
         }
       },
       rollback: async () => {
         try {
-          if (open.isOpen() && !isLost) {
+          if (open.isOpen() && !lost.isLost) {
             await bounded(() => open.rollback());
           }
         } finally {
-          await this._closeSession(session, isLost);
+          await this._closeSession(session, lost.isLost);
         }
       },
     };

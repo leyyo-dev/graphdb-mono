@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.18 (2026-12-23)
+
+graphdb: stream reads a large answer row by row on the connection and in a transaction (graphdb-6)
+
 ## 2.0.17 (2026-12-14)
 
 Add the since records of the config keys

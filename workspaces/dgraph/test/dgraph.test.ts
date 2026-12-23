@@ -59,6 +59,17 @@ describe.skipIf(url === undefined)('Dgraph server', () => {
           name: r[`${scope}.name`] as string,
         }));
       },
+      // A DQL answer is one row (an object of named blocks): the stream gives that row.
+      streamAll: async function* (db, scope) {
+        const rows = db.stream<{ q: Record<string, unknown>[] }>(
+          `{ q(func: has(${scope}.id), orderasc: ${scope}.id) { ${scope}.id ${scope}.name } }`,
+        );
+        for await (const row of rows) {
+          for (const r of row.q) {
+            yield { id: r[`${scope}.id`] as number, name: r[`${scope}.name`] as string };
+          }
+        }
+      },
       rename: async (db, scope, row) => {
         await db.execute(
           `upsert { query { n as var(func: eq(${scope}.id, ${String(row.id)})) } mutation { set { uid(n) <${scope}.name> ${JSON.stringify(row.name)} . } } }`,
