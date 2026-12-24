@@ -9,7 +9,7 @@ interface InjectGraphOptions {
 }
 
 const injectGraphDef = builtin('leyyo.graphdb.InjectGraph', () =>
-  registry.define<InjectGraphOptions>({
+  registry.define<InjectGraphOptions, 'accessor'>({
     fqn: 'leyyo.graphdb.InjectGraph',
     targets: ['accessor'],
     category: 'di',
