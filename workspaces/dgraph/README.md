@@ -120,23 +120,23 @@ mesh' }` in the options or `GRAPHDB_DGRAPH_INSECURE_REASON`. The reason is requi
 
 ## Environment variables
 
-| Key                                     | Type                                            | Default    | Secret | Aliases |
-| --------------------------------------- | ----------------------------------------------- | ---------- | ------ | ------- |
-| `GRAPHDB_DGRAPH_URL`                    | text                                            | (required) |        |         |
-| `GRAPHDB_DGRAPH_DATABASE`               | text \| undefined                               | (optional) |        |         |
-| `GRAPHDB_DGRAPH_USER`                   | text \| undefined                               | (optional) |        |         |
-| `GRAPHDB_DGRAPH_PASSWORD`               | text \| undefined                               | (optional) | secret |         |
-| `GRAPHDB_DGRAPH_POOL_MAX`               | integer \| undefined                            | (optional) |        |         |
-| `GRAPHDB_DGRAPH_POOL_IDLE_TIMEOUT_MS`   | integer \| undefined                            | (optional) |        |         |
-| `GRAPHDB_DGRAPH_CONNECT_TIMEOUT_MS`     | integer \| undefined                            | (optional) |        |         |
-| `GRAPHDB_DGRAPH_QUERY_TIMEOUT_MS`       | integer \| undefined                            | (optional) |        |         |
-| `GRAPHDB_DGRAPH_STREAM_BATCH_ROWS`      | integer \| undefined                            | (optional) |        |         |
-| `GRAPHDB_DGRAPH_STREAM_IDLE_TIMEOUT_MS` | integer \| undefined                            | (optional) |        |         |
-| `GRAPHDB_DGRAPH_EAGER`                  | boolean \| undefined                            | (optional) |        |         |
-| `GRAPHDB_DGRAPH_INSECURE_REASON`        | text \| undefined                               | (optional) |        |         |
-| `GRAPHDB_DGRAPH_SSLMODE`                | leyyo.graphdb.dgraph.DgraphSslMode \| undefined | (optional) |        |         |
-| `GRAPHDB_DGRAPH_API_KEY`                | text \| undefined                               | (optional) | secret |         |
-| `GRAPHDB_DGRAPH_BEARER_TOKEN`           | text \| undefined                               | (optional) | secret |         |
+| Key                                     | Type                                               | Default    | Secret | Aliases |
+| --------------------------------------- | -------------------------------------------------- | ---------- | ------ | ------- |
+| `GRAPHDB_DGRAPH_URL`                    | text                                               | (required) |        |         |
+| `GRAPHDB_DGRAPH_DATABASE`               | text \| undefined                                  | (optional) |        |         |
+| `GRAPHDB_DGRAPH_USER`                   | text \| undefined                                  | (optional) |        |         |
+| `GRAPHDB_DGRAPH_PASSWORD`               | text \| undefined                                  | (optional) | secret |         |
+| `GRAPHDB_DGRAPH_POOL_MAX`               | integer \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_POOL_IDLE_TIMEOUT_MS`   | integer \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_CONNECT_TIMEOUT_MS`     | integer \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_QUERY_TIMEOUT_MS`       | integer \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_STREAM_BATCH_ROWS`      | integer \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_STREAM_IDLE_TIMEOUT_MS` | integer \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_EAGER`                  | boolean \| undefined                               | (optional) |        |         |
+| `GRAPHDB_DGRAPH_INSECURE_REASON`        | text \| undefined                                  | (optional) |        |         |
+| `GRAPHDB_DGRAPH_SSLMODE`                | `disable` \| `require` \| `verify-ca` \| undefined | (optional) |        |         |
+| `GRAPHDB_DGRAPH_API_KEY`                | text \| undefined                                  | (optional) | secret |         |
+| `GRAPHDB_DGRAPH_BEARER_TOKEN`           | text \| undefined                                  | (optional) | secret |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
@@ -148,9 +148,10 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                     | Message                                     |
-| ------------------------ | ------------------------------------------- |
-| `leyyo.graphdb.not-open` | dgraph-js is loaded when a connection opens |
+| Code                                        | Message                                                          |
+| ------------------------------------------- | ---------------------------------------------------------------- |
+| `leyyo.graphdb.dgraph.missing-url-password` | The Dgraph connection URL includes a username without a password |
+| `leyyo.graphdb.not-open`                    | dgraph-js is loaded when a connection opens                      |
 
 ## Literals
 

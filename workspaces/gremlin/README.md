@@ -158,9 +158,11 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                     | Message                                   |
-| ------------------------ | ----------------------------------------- |
-| `leyyo.graphdb.not-open` | gremlin is loaded when a connection opens |
+| Code                               | Message                                                         |
+| ---------------------------------- | --------------------------------------------------------------- |
+| `leyyo.graphdb.no-compare-and-set` | The graph of \<name> (gremlin) cannot write a record atomically |
+| `leyyo.graphdb.no-transactions`    | The graph of \<name> (gremlin) has no transactions              |
+| `leyyo.graphdb.not-open`           | gremlin is loaded when a connection opens                       |
 
 ## Literals
 

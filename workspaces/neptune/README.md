@@ -126,18 +126,18 @@ mesh' }` in the options or `GRAPHDB_NEPTUNE_INSECURE_REASON`. The reason is requ
 
 | Key                                       | Type                 | Default    | Secret | Aliases      |
 | ----------------------------------------- | -------------------- | ---------- | ------ | ------------ |
-| `GRAPHDB_NEPTUNE_URL`                     | text                 | (required) |        |              |
-| `GRAPHDB_NEPTUNE_QUERY_TIMEOUT_MS`        | integer \| undefined | (optional) |        |              |
-| `GRAPHDB_NEPTUNE_IS_IAM`                  | boolean \| undefined | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_REGION`                  | text \| undefined    | (optional) |        | `AWS_REGION` |
-| `GRAPHDB_NEPTUNE_ACCESS_KEY_ID`           | text \| undefined    | (optional) | yes    |              |
-| `GRAPHDB_NEPTUNE_SECRET_ACCESS_KEY`       | text \| undefined    | (optional) | yes    |              |
-| `GRAPHDB_NEPTUNE_SESSION_TOKEN`           | text \| undefined    | (optional) | yes    |              |
+| `GRAPHDB_NEPTUNE_ACCESS_KEY_ID`           | text \| undefined    | (optional) | secret |              |
+| `GRAPHDB_NEPTUNE_SECRET_ACCESS_KEY`       | text \| undefined    | (optional) | secret |              |
+| `GRAPHDB_NEPTUNE_SESSION_TOKEN`           | text \| undefined    | (optional) | secret |              |
 | `GRAPHDB_NEPTUNE_PROFILE`                 | text \| undefined    | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_ROLE_ARN`                | text \| undefined    | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_ROLE_SESSION_NAME`       | text \| undefined    | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_EXTERNAL_ID`             | text \| undefined    | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_WEB_IDENTITY_TOKEN_FILE` | text \| undefined    | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_URL`                     | text                 | (required) |        |              |
+| `GRAPHDB_NEPTUNE_QUERY_TIMEOUT_MS`        | integer \| undefined | (optional) |        |              |
+| `GRAPHDB_NEPTUNE_IS_IAM`                  | boolean \| undefined | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_EAGER`                   | boolean \| undefined | (optional) |        |              |
 | `GRAPHDB_NEPTUNE_INSECURE_REASON`         | text \| undefined    | (optional) |        |              |
 

@@ -403,38 +403,37 @@ or persistence: the graph lives as long as the connection object.
 
 The error classes the package defines.
 
-| Error                      | Extends                   | Message                                                                           |
-| -------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
-| `GraphAuthenticationError` | `BaseError`               | Graph database {{connection}} refused the credentials or a grant ({{op}})         |
-| `GraphConflictError`       | `ConflictError`           | Graph database {{connection}} stopped the query for a conflict ({{op}})           |
-| `GraphConstraintError`     | `ConflictError`           | Graph database {{connection}} rejected the query: a constraint failed ({{op}})    |
-| `GraphDatabaseError`       | `BaseError`               | Graph database {{connection}} failed ({{op}})                                     |
-| `GraphQueryError`          | `BaseError`               | Graph database {{connection}} could not run the query ({{op}})                    |
-| `GraphQuotaError`          | `TooManyRequestsError`    | Graph database {{connection}} refused the operation: a limit was reached ({{op}}) |
-| `GraphTimeoutError`        | `GatewayTimeoutError`     | Graph database {{connection}} did not finish the operation in time ({{op}})       |
-| `GraphUnavailableError`    | `ServiceUnavailableError` | Graph database {{connection}} is unavailable ({{op}})                             |
+| Error                      | Status | Extends                   | Message                                                                           |
+| -------------------------- | ------ | ------------------------- | --------------------------------------------------------------------------------- |
+| `GraphAuthenticationError` | 500    | `BaseError`               | Graph database {{connection}} refused the credentials or a grant ({{op}})         |
+| `GraphConflictError`       | 409    | `ConflictError`           | Graph database {{connection}} stopped the query for a conflict ({{op}})           |
+| `GraphConstraintError`     | 409    | `ConflictError`           | Graph database {{connection}} rejected the query: a constraint failed ({{op}})    |
+| `GraphDatabaseError`       | 500    | `BaseError`               | Graph database {{connection}} failed ({{op}})                                     |
+| `GraphQueryError`          | 500    | `BaseError`               | Graph database {{connection}} could not run the query ({{op}})                    |
+| `GraphQuotaError`          | 429    | `TooManyRequestsError`    | Graph database {{connection}} refused the operation: a limit was reached ({{op}}) |
+| `GraphTimeoutError`        | 504    | `GatewayTimeoutError`     | Graph database {{connection}} did not finish the operation in time ({{op}})       |
+| `GraphUnavailableError`    | 503    | `ServiceUnavailableError` | Graph database {{connection}} is unavailable ({{op}})                             |
 
 ## Developer error codes
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                                                 |
-| ------------------------------------- | --------------------------------------------------------------------------------------- |
-| `leyyo.core.setup.attached`           | This graph setup is already attached; create a new one                                  |
-| `leyyo.graphdb.duplicate-name`        | A graph connection of this name is already attached                                     |
-| `leyyo.graphdb.eager-request`         | ${driver} (${this.name}) opens a client per request and cannot open at start (${given}) |
-| `leyyo.graphdb.http.missing-provider` | The graph database speaks HTTP, but no provider of the http-client area is attached     |
-| `leyyo.graphdb.invalid-record-key`    | A record key is plain text: letters, digits and `:._-`, at most 200 characters          |
-| `leyyo.graphdb.invalid-name`          | A graph connection name is kebab-case                                                   |
-| `leyyo.graphdb.no-compare-and-set`    | The database cannot write a record atomically (Gremlin without transactions)            |
-| `leyyo.graphdb.missing-options`       | A graph setup needs .configure(...) before .attach()                                    |
-| `leyyo.graphdb.not-found`             | No graph connection of this name                                                        |
-| `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                    |
-| `leyyo.graphdb.no-transactions`       | This database runs no transactions                                                      |
-| `leyyo.graphdb.transaction-ended`     | A query ran after its transaction ended                                                 |
-| `leyyo.graphdb.unsupported-scope`     | ${driver} (${this.name}) does not run with the connection scope ${scope}                |
-| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a graph setup                                        |
-| `leyyo.graphdb.wrong-class`           | The graph connection of this name is of another class                                   |
+| Code                                  | Message                                                                             |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `leyyo.graphdb.duplicate-name`        | A graph connection of this name is already attached                                 |
+| `leyyo.graphdb.eager-request`         | \<driver> (\<name>) opens a client per request and cannot open at start (\<given>)  |
+| `leyyo.graphdb.http.missing-provider` | The graph database speaks HTTP, but no provider of the http-client area is attached |
+| `leyyo.graphdb.invalid-name`          | A graph connection name is kebab-case                                               |
+| `leyyo.graphdb.invalid-option`        | A limit of a graph connection is a whole number from 0 to its maximum               |
+| `leyyo.graphdb.invalid-record-key`    | Invalid record key: \<key>                                                          |
+| `leyyo.graphdb.memory.no-query`       | The memory graph runs no query language; use its native MemoryGraph                 |
+| `leyyo.graphdb.missing-options`       | A graph setup needs .configure(...) before .attach()                                |
+| `leyyo.graphdb.no-transactions`       | \<tech> (\<name>) runs no transactions                                              |
+| `leyyo.graphdb.not-found`             | No graph connection of this name                                                    |
+| `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                |
+| `leyyo.graphdb.transaction-ended`     | A query ran after the transaction of \<name> ended                                  |
+| `leyyo.graphdb.unsupported-scope`     | \<driver> (\<name>) does not run with the connection scope \<scope>                 |
+| `leyyo.graphdb.wrong-class`           | The graph connection of this name is of another class                               |
 
 ## Literals
 
