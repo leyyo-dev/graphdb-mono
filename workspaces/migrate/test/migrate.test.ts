@@ -16,10 +16,22 @@ import {
   packageAssets,
   tasks,
   type DeveloperError,
+  type HookSet,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { GraphHost, graphs, type GraphdbBase } from '@leyyo/graphdb';
-import { GraphdbMemory } from '@leyyo/graphdb/testing';
+import {
+  GraphHost,
+  graphs,
+  type GraphdbBase,
+  GraphUnavailableError,
+  type GraphdbSettings,
+  type GraphdbHook,
+} from '@leyyo/graphdb';
+import {
+  GraphdbMemory,
+  GraphdbMemorySetup,
+  type GraphdbMemoryOptions,
+} from '@leyyo/graphdb/testing';
 import { GraphdbNeo4j } from '@leyyo/graphdb-neo4j';
 import { locks } from '@leyyo/lock';
 import { fakeLockClock } from '@leyyo/lock-testing';
@@ -240,6 +252,35 @@ describe('a history written by another runner', () => {
     assert.equal(await db.getRecord(GRAPHDB_MIGRATE_HISTORY_KEY), other);
   });
 });
+
+/** A memory graph that cannot open while its name is in `FlakyMemory.down`: a server that is down. */
+class FlakyMemory extends GraphdbMemory {
+  static readonly down = new Set<string>();
+
+  static override create(name?: string): GraphdbMemorySetup {
+    return new GraphdbMemorySetup(
+      name,
+      (settings, n, _library, hooks) => new FlakyMemory(n, settings, hooks),
+      undefined,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: GraphdbSettings<GraphdbMemoryOptions, GraphdbMemoryOptions>,
+    hooks: HookSet<GraphdbHook> | undefined,
+  ) {
+    super(name, settings, hooks);
+  }
+
+  protected override open(): ReturnType<GraphdbMemory['open']> {
+    return FlakyMemory.down.has(this.name)
+      ? Promise.reject(
+          new GraphUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+        )
+      : super.open();
+  }
+}
 
 describe('the migrations at start', () => {
   test('[graphdb-t215] without GRAPHDB_MIGRATE_ON_START the host reads the history without the lock and warns of steps the code lacks; a missing history stays missing', async () => {
@@ -557,6 +598,61 @@ describe('the migrations at start', () => {
       await lifecycle.stop();
       connections.$testReset();
       developerWarnings.$testReset();
+    }
+  });
+
+  test('[graphdb-t238] an optional graph connection that is down at start stops nothing: the others are migrated and seeded, its own steps run when it is back, migrations before seeds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    FlakyMemory.down.add('reports');
+    FlakyMemory.create('reports').configure({}).optional().attach();
+    GraphdbMemory.create().configure({}).attach();
+    const lifecycle = testTool.lifecycle([GraphdbSeedHost, GraphdbMigrateHost, GraphHost]);
+    await lifecycle.start();
+    try {
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      const reports = connections.find('graphdb', 'reports');
+      assert.equal(reports?.isUp, false);
+      FlakyMemory.down.clear();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(reports.isUp, true);
+      testMatch.same(ran.slice(2), ['reports migrated', 'reports seeded']);
+      // Done once: a later return runs nothing again.
+      reports.report(new GraphUnavailableError({ connection: 'reports', op: 'test' }));
+      reports.report();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(ran.length, 4);
+    } finally {
+      FlakyMemory.down.clear();
+      vi.useRealTimers();
+      await lifecycle.stop();
+      connections.$testReset();
+    }
+  });
+
+  test('[graphdb-t239] a required graph connection that is down for its steps stops the start, also next to an optional one that is down', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('reports', ran);
+    ['main', 'reports'].forEach((name) => FlakyMemory.down.add(name));
+    FlakyMemory.create('reports').configure({ eager: false }).optional().attach();
+    FlakyMemory.create().configure({ eager: false }).attach();
+    const lifecycle = testTool.lifecycle([GraphdbSeedHost, GraphdbMigrateHost, GraphHost]);
+    try {
+      const error = (await testTool.rejectionOf(lifecycle.start())) as DeveloperError;
+      testMatch.like(error.params, { target: 'GraphdbMigrateHost', member: 'migrate' });
+      const [cause] = error.$causes;
+      assert.ok(cause instanceof GraphUnavailableError);
+      assert.equal(cause.params['connection'], 'main');
+      assert.equal(lifecycle.state, 'failed');
+      testMatch.same(ran, []);
+    } finally {
+      FlakyMemory.down.clear();
+      connections.$testReset();
     }
   });
 });

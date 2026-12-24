@@ -112,12 +112,18 @@ At start, the migrations run at bootstrap right after `GraphHost` has checked th
 connections and opened the eager ones, and the seeds at the end of bootstrap; both before the ready
 stage. They open only the connections they have steps for: a connection left for its first call
 (`@leyyo/graphdb`, "When a connection opens") that has no migration or seed stays closed and opens
-on its first call later. A connection that cannot open, or a failing step, stops the start.
+on its first call later. A required connection that cannot open, or a failing step, stops the
+start.
 
 A connection attached after the migrations of the start ran gets its steps in the same start: one
 attached inside a bootstrap hook is migrated (or checked) and seeded at the end of bootstrap, before
 the ready stage; one attached inside a ready hook at `verify`, before the application counts as
 running; its migrations always before its seeds, and a failing step stops the start (graphdb-t236).
+
+An optional connection (`.optional()`) that is down at start stops nothing: the other connections
+get their steps, a warning is logged, and its own run when it is back, the migrations before the
+seeds, retried until they succeed (graphdb-t238). A required one that is down stops the start
+(graphdb-t239).
 
 A connection attached while the application runs gets nothing by itself, since no start is left to
 fail, and a developer warning says so once per connection: `leyyo.graphdb.migrate.late.source`, with
