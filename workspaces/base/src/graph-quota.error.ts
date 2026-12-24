@@ -1,5 +1,6 @@
 import { ErrorDef, TooManyRequestsError } from '@leyyo/core';
 import { FQN } from './namespace.ts';
+import { GRAPH_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * A rate limit, a quota or a resource limit of the database stopped the operation (throttling,
@@ -9,5 +10,6 @@ import { FQN } from './namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Graph database {{connection}} refused the operation: a limit was reached ({{op}})',
+  internalParams: GRAPH_INTERNAL_PARAMS,
 })
 export class GraphQuotaError extends TooManyRequestsError {}

@@ -1,13 +1,16 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { Injectable, Logger, timeLimits } from '@leyyo/core';
+import { errorTexts, Injectable, Logger, timeLimits } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
+  GraphAuthenticationError,
   GraphConflictError,
   GraphConstraintError,
   GraphDatabaseError,
   GRAPHDB_DEFAULT_QUERY_TIMEOUT_MS,
   GraphHost,
+  GraphQueryError,
+  GraphQuotaError,
   GraphTimeoutError,
   GraphUnavailableError,
   graphs,
@@ -253,6 +256,44 @@ describe('execute and errors', () => {
       constraint: 'uq_id',
     });
     assert.ok(error.$causes.includes(original));
+  });
+
+  test('[graphdb-t240] a failed constraint answers a caller with its op and no connection, driver or constraint, while the service reads them', async () => {
+    const db = FakeDatabase.create().configure(URL).attach();
+    await db.connect();
+    db.native.next = fakeLibraryError('constraint', 'already exists', 'uq_id');
+    const error = await testTool.rejectionOf(db.execute('CREATE'));
+    assert.ok(error instanceof GraphConstraintError);
+    testMatch.like(error.params, { connection: 'main', driver: db.tech, constraint: 'uq_id' });
+    assert.ok(error.message.includes('main'));
+    const json = error.toPublicJSON();
+    assert.deepEqual(json.params, { op: 'execute' });
+    assert.equal(json.message, 'Graph database rejected the query: a constraint failed (execute)');
+    assert.equal(errorTexts.localize(error), json.message);
+  });
+
+  test('[graphdb-t241] every error class of the package keeps the same params out of an answer', () => {
+    const params = {
+      connection: 'main',
+      driver: 'fake',
+      database: 'people',
+      constraint: 'uq_id',
+      op: 'execute',
+    };
+    for (const cls of [
+      GraphAuthenticationError,
+      GraphConflictError,
+      GraphConstraintError,
+      GraphDatabaseError,
+      GraphQueryError,
+      GraphQuotaError,
+      GraphTimeoutError,
+      GraphUnavailableError,
+    ]) {
+      const error = new cls(params);
+      assert.deepEqual(error.toPublicJSON().params, { op: 'execute' }, cls.name);
+      assert.equal(error.params['constraint'], 'uq_id', cls.name);
+    }
   });
 
   test('[graphdb-t66] a conflict is GraphConflictError with the operation the caller gives', () => {
