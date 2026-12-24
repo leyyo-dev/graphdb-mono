@@ -117,7 +117,7 @@ on its first call later. A connection that cannot open, or a failing step, stops
 The steps of the start run once: a connection attached after `GraphdbMigrateHost` ran (inside a
 later hook, or while the application runs) gets no migrations, and one attached after the seeds
 ran no seeds. A developer warning says so once per connection
-(`leyyo.graphdb.migrate.late-source`, with what was skipped); call
+(`leyyo.graphdb.migrate.late.source`, with what was skipped); call
 `await graphdbMigrate.migrate(['--<tech>', name])` (and `graphdbMigrate.seed(...)`) after the
 attach, or attach in a bootstrap hook that says `before: [GraphHost]` (graphdb-t234).
 

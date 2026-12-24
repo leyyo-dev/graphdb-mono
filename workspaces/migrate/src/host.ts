@@ -21,7 +21,7 @@ const log = logger.named('leyyo.graphdb-migrate.GraphdbLateSources');
  * The connections attached after the one pass of the start: the migrations run once, in
  * `GraphdbMigrateHost.migrate`, and the seeds once, at the end of bootstrap, so a connection
  * attached after a pass gets none of its steps. It says so once per connection
- * (`leyyo.graphdb.migrate.late-source`); nothing is run and nothing is opened for it (record-39).
+ * (`leyyo.graphdb.migrate.late.source`); nothing is run and nothing is opened for it (record-39).
  */
 class GraphdbLateSources {
   /** Whether the migrations' pass of this start ran. */
@@ -70,7 +70,7 @@ class GraphdbLateSources {
       return;
     }
     developerWarnings.warn(
-      'leyyo.graphdb.migrate.late-source',
+      'leyyo.graphdb.migrate.late.source',
       `The graph connection ${database.name} (${database.tech}) was attached after the start ran its steps: its ${skipped.join(' and ')} did not run`,
       {
         connection: database.name,
@@ -101,7 +101,7 @@ testResets.register('leyyo.graphdb-migrate.graphdbLateSources', () => {
  * attached after it ran (inside a later hook, or while the application runs) gets no migrations,
  * and one attached after the seeds ran no seeds: the application calls
  * `graphdbMigrate.migrate(['--<tech>', name])` itself, and a developer warning says so once per
- * connection (`leyyo.graphdb.migrate.late-source`). A run of `leyyo run` skips all of it. Joins
+ * connection (`leyyo.graphdb.migrate.late.source`). A run of `leyyo run` skips all of it. Joins
  * the application when the package is imported.
  */
 @Injectable()
