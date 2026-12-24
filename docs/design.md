@@ -391,6 +391,21 @@ attached after the start failed`) and the call fails with it; the next one tries
   base host's `unwatch()` at shutdown ends the observer. The fix is
   `graphdbMigrate.migrate(['--<tech>', name])` after the attach. The floor of `@leyyo/core` in the
   migrate package is 2.0.270 for it (was 2.0.185) (graphdb-t234).
+  Changed the next day (below): only one attached while the application runs is still warned of.
+- A connection attached after `GraphdbMigrateHost.migrate` ran gets its steps in the same start
+  (decided by proposal (2026-12-24); record-39 of leyyo/common-mono). Before, one attached in a
+  later bootstrap hook still got its seeds, on a schema that was never migrated. `createStartRuns`
+  of `@leyyo/migrate` remembers which connections had their steps, and the hosts only call it:
+  `GraphdbMigrateHost.migrate` runs the first pass, `GraphdbSeedHost.seed` (end of bootstrap) first
+  migrates (or checks) what was attached since, whether the seeds are on or not, and
+  `GraphdbMigrateHost.finish` (`@OnVerify`) does both for what a ready hook attached, before the
+  application counts as running. The lock, the history, `GRAPHDB_MIGRATE_SHOULD_CHECK` and a failing
+  step (it stops the start) are those of an early connection, since every pass goes through
+  `migrateRunner`. Without a late connection a later pass reads the list and nothing else. In a task
+  all three do nothing: the task runs after the bootstrap stage, over everything attached by then.
+  While the application runs nothing runs by itself, since no start is left to fail; the warning
+  `leyyo.graphdb.migrate.late.source` stays for it. The logic is in `@leyyo/migrate` and not here,
+  one copy for the areas (graphdb-t236, graphdb-t237).
 
 ## 13. Streams (decided 2026-12-23, todo graphdb-6)
 

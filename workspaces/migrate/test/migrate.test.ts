@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { strict as assert } from 'node:assert';
 import {
   config,
+  OnBootstrap,
   OnReady,
   Injectable,
   logger,
@@ -376,15 +377,7 @@ describe('the migrations at start', () => {
     developerWarnings.$testReset();
   });
 
-  test('[graphdb-t235] the warning of a graph connection attached after the steps is really logged by the core, under a key it takes, and the start goes on', async () => {
-    @Injectable()
-    class LateSetup {
-      /** Attaches after the passes of the start, while it still goes on. */
-      @OnReady()
-      attach(): void {
-        GraphdbMemory.create('late').configure({ eager: false }).attach();
-      }
-    }
+  test('[graphdb-t235] the warning of a graph connection attached after the start is really logged by the core, under a key it takes, and the application runs on', async () => {
     config.$testReset();
     config.load({
       sources: [testTool.source({ DEPLOY_ENV: 'test', GRAPHDB_MIGRATE_ON_START: 'true' }, 'env')],
@@ -394,14 +387,10 @@ describe('the migrations at start', () => {
     const records = logger.$testCapture();
     const lines = (): typeof records =>
       records.filter((r) => r.message === 'developer warning' || r.level === 'error');
-    const lifecycle = testTool.lifecycle([
-      GraphdbSeedHost,
-      LateSetup,
-      GraphdbMigrateHost,
-      GraphHost,
-    ]);
+    const lifecycle = testTool.lifecycle([GraphdbSeedHost, GraphdbMigrateHost, GraphHost]);
     await lifecycle.start();
     try {
+      GraphdbMemory.create('late').configure({ eager: false }).attach();
       // No spy: the core checked the key and wrote the line (a key it refuses comes out as an error).
       testMatch.like(lines(), [
         {
@@ -410,6 +399,160 @@ describe('the migrations at start', () => {
           error: { code: 'leyyo.graphdb.migrate.late.source', params: { connection: 'late' } },
         },
       ]);
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+      developerWarnings.$testReset();
+    }
+  });
+
+  /** Defines a migration and a seed that note `<connection> migrated` and `<connection> seeded`. */
+  function lateSteps(connection: string, ran: string[], state = { isFailing: false }): void {
+    graphdbMigrations.define({
+      connection,
+      version: 1,
+      name: 'first',
+      up: () => {
+        if (state.isFailing) {
+          return Promise.reject(new TypeError(`${connection} cannot be migrated`));
+        }
+        ran.push(`${connection} migrated`);
+        return Promise.resolve();
+      },
+    });
+    graphdbSeeds.define({
+      connection,
+      environments: ['test'],
+      version: 1,
+      name: 'first',
+      run: () => {
+        ran.push(`${connection} seeded`);
+        return Promise.resolve();
+      },
+    });
+  }
+
+  /** The settings of a start that runs the migrations and the seeds. */
+  function loadOnStart(): void {
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source(
+          {
+            DEPLOY_ENV: 'test',
+            GRAPHDB_MIGRATE_ON_START: 'true',
+            GRAPHDB_SEED_ON_START: 'true',
+          },
+          'env',
+        ),
+      ],
+    });
+  }
+
+  test('[graphdb-t236] a graph connection attached after the migrate host ran is migrated, then seeded, in the same start: in a bootstrap hook before the ready stage, in a ready hook at verify; a failing one stops the start, a task leaves all of it to its own run', async () => {
+    const ran: string[] = [];
+    const seen: string[][] = [];
+    const state = { isFailing: false };
+    @Injectable()
+    class LateSetup {
+      /** Attaches a connection after the migrations of the others ran. */
+      @OnBootstrap({ after: [GraphdbMigrateHost] })
+      attach(): void {
+        GraphdbMemory.create('boot').configure({ eager: false }).attach();
+      }
+
+      /** Notes what the bootstrap stage ran, and attaches another one. */
+      @OnReady()
+      use(): void {
+        seen.push([...ran]);
+        GraphdbMemory.create('ready').configure({ eager: false }).attach();
+      }
+    }
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('boot', ran, state);
+    lateSteps('ready', ran);
+    GraphdbMemory.create().configure({ eager: false }).attach();
+    developerWarnings.$testReset();
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    const hosts = [GraphdbSeedHost, LateSetup, GraphdbMigrateHost, GraphHost];
+    const lifecycle = testTool.lifecycle(hosts);
+    await lifecycle.start();
+    try {
+      const atReady = ['main migrated', 'boot migrated', 'main seeded', 'boot seeded'];
+      testMatch.same(seen, [atReady]);
+      testMatch.same(ran, [...atReady, 'ready migrated', 'ready seeded']);
+      assert.equal(warn.mock.calls.length, 0);
+    } finally {
+      await lifecycle.stop();
+      connections.$testReset();
+      graphs.$testReset();
+    }
+    // A late migration that fails stops the start before its seeds, as an early one does.
+    ran.length = 0;
+    state.isFailing = true;
+    GraphdbMemory.create().configure({ eager: false }).attach();
+    const failing = testTool.lifecycle(hosts);
+    try {
+      const error = (await testTool.rejectionOf(failing.start())) as DeveloperError;
+      testMatch.like(error.params, { target: 'GraphdbSeedHost', member: 'seed' });
+      assert.equal(failing.state, 'failed');
+      testMatch.same(ran, ['main migrated']);
+    } finally {
+      connections.$testReset();
+      graphs.$testReset();
+    }
+    // A task: the start runs nothing; its own run takes everything attached by then.
+    ran.length = 0;
+    state.isFailing = false;
+    GraphdbMemory.create().configure({ eager: false }).attach();
+    vi.spyOn(tasks, 'isTask', 'get').mockReturnValue(true);
+    const host = new GraphHost();
+    await host.connect();
+    await new GraphdbMigrateHost().migrate();
+    GraphdbMemory.create('boot').configure({ eager: false }).attach();
+    await new GraphdbSeedHost().seed();
+    testMatch.same(ran, []);
+    await graphdbMigrate.migrate();
+    testMatch.same(ran, ['main migrated', 'boot migrated']);
+    await host.close();
+    vi.restoreAllMocks();
+  });
+
+  test('[graphdb-t237] a graph connection attached while the application runs gets no steps and is warned of; a start without a late one runs each step once and logs nothing more', async () => {
+    const ran: string[] = [];
+    loadOnStart();
+    lateSteps('main', ran);
+    lateSteps('runtime', ran);
+    GraphdbMemory.create().configure({ eager: false }).attach();
+    developerWarnings.$testReset();
+    const records = logger.$testCapture();
+    const lifecycle = testTool.lifecycle([GraphdbSeedHost, GraphdbMigrateHost, GraphHost]);
+    await lifecycle.start();
+    try {
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      const steps = (): typeof records => records.filter((r) => r.message.startsWith('Step '));
+      assert.equal(steps().length, 2);
+      assert.equal(records.filter((r) => r.level === 'warn' || r.level === 'error').length, 0);
+      const runtime = GraphdbMemory.create('runtime').configure({ eager: false }).attach();
+      await testTool.flush();
+      testMatch.same(ran, ['main migrated', 'main seeded']);
+      assert.equal(runtime.isConnected, false);
+      testMatch.like(
+        records.filter((r) => r.level === 'warn' || r.level === 'error'),
+        [
+          {
+            message: 'developer warning',
+            error: {
+              code: 'leyyo.graphdb.migrate.late.source',
+              params: { connection: 'runtime', skipped: ['migrations', 'seeds'] },
+            },
+          },
+        ],
+      );
+      // The application asks for them, as the fix of the warning says.
+      await graphdbMigrate.migrate(['--memory', 'runtime']);
+      testMatch.same(ran, ['main migrated', 'main seeded', 'runtime migrated']);
     } finally {
       await lifecycle.stop();
       connections.$testReset();
