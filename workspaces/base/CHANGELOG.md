@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.48 (2026-12-25)
+
+graphdb: transactions, time limits and lost connections told by every driver
+
 ## 2.0.45 (2026-12-24)
 
 READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)

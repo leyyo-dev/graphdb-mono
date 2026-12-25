@@ -712,13 +712,18 @@ export class GraphdbGremlin extends GraphdbBase<GremlinClient, GraphdbGremlinOpt
     graph: GraphdbGremlinOptions,
     own: GremlinClientOptions,
   ): GremlinClientOptions {
+    // gremlin refuses an empty password with a native error: here it counts as missing.
+    const login = this.loginOf({
+      user: graph.user,
+      password: graph.password === '' ? undefined : graph.password,
+    });
     const leyyo: GremlinClientOptions =
-      graph.user === undefined
+      login === undefined
         ? {}
         : {
             authenticator: new gremlinLibrary.module.driver.auth.PlainTextSaslAuthenticator(
-              graph.user,
-              graph.password ?? '',
+              login.user,
+              login.password,
             ),
           };
     this.warnOverridden(own, leyyo);

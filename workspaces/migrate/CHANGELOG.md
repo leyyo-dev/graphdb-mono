@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-25)
+
+graphdb: transactions, time limits and lost connections told by every driver
+
 ## 2.0.21 (2026-12-24)
 
 migrate: an optional source that is down at start stops nothing, its steps run on its return

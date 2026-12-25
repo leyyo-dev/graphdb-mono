@@ -162,8 +162,9 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
     const neo4j = await neo4jLibrary.load();
     signal?.throwIfAborted();
     const options = this.resolved();
-    const { url, user, password, database } = options;
-    const auth = user === undefined ? undefined : neo4j.auth.basic(user, password ?? '');
+    const { url, database } = options;
+    const login = this.loginOf(options);
+    const auth = login === undefined ? undefined : neo4j.auth.basic(login.user, login.password);
     const driver = neo4j.driver(url, auth, this._configOf(options, this._library));
     let closingDriver: Promise<void> | undefined;
     const closeDriver = (): Promise<void> => {
@@ -408,8 +409,10 @@ export class GraphdbNeo4j extends GraphdbBase<Driver, GraphdbNeo4jOptions> {
   /** Replaces the driver of the connection when it is `native`, and closes `native` in the background. */
   private _giveUp(native: Driver, op: string): void {
     const options = this.resolved();
-    const { url, user, password } = options;
-    const auth = user === undefined ? undefined : this._neo4j.auth.basic(user, password ?? '');
+    const { url } = options;
+    const login = this.loginOf(options);
+    const auth =
+      login === undefined ? undefined : this._neo4j.auth.basic(login.user, login.password);
     let next: Driver | undefined;
     try {
       next = this._neo4j.driver(url, auth, this._configOf(options, this._library, false));

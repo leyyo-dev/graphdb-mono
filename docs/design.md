@@ -169,7 +169,9 @@ interface GraphResult<R> {
 
 - `execute` runs one query in the database's own language with named parameters, each in its
   own form: `$name` (Cypher, openCypher), `@name` (AQL), `$name` declared in the query (DQL),
-  bindings by name (Gremlin), `:name` (ArcadeDB SQL). No rewriting.
+  bindings by name (Gremlin), `:name` (ArcadeDB SQL). No rewriting, with one exception: Dgraph binds
+  variables in the query of a request only, so the driver writes the parameters of the N-Quads of a
+  write into their text, as escaped literals (`dgraph-nquads.ts`; 2026-12-24).
 - What a row is, per driver:
   | Driver          | `rows`                                                                        |
   | --------------- | ----------------------------------------------------------------------------- |

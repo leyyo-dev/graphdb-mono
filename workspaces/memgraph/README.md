@@ -78,6 +78,13 @@ mesh' }` in the options or `GRAPHDB_MEMGRAPH_INSECURE_REASON`. The reason is req
 `production`; every exception is warned about once and listed in the health output
 (`transport-exceptions`).
 
+## User and password
+
+A `user` needs its `password`: without one the open fails with `leyyo.graphdb.missing-password`
+(graphdb-t253). A Memgraph user without a password (`CREATE USER ada`) needs `password: ''` in the options in code. An empty `GRAPHDB_MEMGRAPH_PASSWORD` counts as missing.
+
+**Behaviour change (2026-12-24):** before, an empty password was sent for a user without one.
+
 ## Environment variables
 
 | Key                                       | Type                 | Default    | Secret | Aliases |

@@ -178,6 +178,42 @@ describe('host', () => {
     }
   });
 
+  test('[graphdb-t247] the abort of a shared first open ends the hanging open, so the next one connects', async () => {
+    const db = FakeDatabase.create('aborted')
+      .configure({ ...URL, queryTimeoutMs: 0 })
+      .attach();
+    const gate = Promise.withResolvers<undefined>();
+    db.openGate = gate.promise;
+    const controller = new AbortController();
+    const opening = db.connect(controller.signal).catch((e: unknown) => e);
+    controller.abort();
+    assert.equal(await timeLimits.outlasts(opening, 500), false);
+    assert.ok((await opening) instanceof GraphUnavailableError);
+    // Already aborted: nothing opens.
+    await assert.rejects(db.connect(controller.signal), GraphUnavailableError);
+    assert.equal(db.opened.length, 0);
+    db.openGate = undefined;
+    await db.connect();
+    assert.equal(db.isConnected, true);
+    // The client of the hanging open arrives late: it is closed, the live one stays.
+    gate.resolve(undefined);
+    await vi.waitFor(() => {
+      assert.equal(db.opened.length, 2);
+      assert.equal(db.opened[1]?.isClosed, true);
+    });
+    assert.equal(db.opened[0]?.isClosed, false);
+    await db.close();
+    // The host hands the signal of `connections` on.
+    const hosted = FakeDatabase.create('hosted')
+      .configure({ ...URL, eager: true })
+      .attach();
+    const connect = vi.spyOn(hosted, 'connect');
+    const host = new GraphHost();
+    await host.connect();
+    assert.ok(connect.mock.calls[0]?.[0] instanceof AbortSignal);
+    await host.close();
+  });
+
   test('[graphdb-t206] a close without a budget waits for a pending open instead of canceling it', async () => {
     const db = FakeDatabase.create('slow-open').configure(URL).attach();
     const gate = Promise.withResolvers<undefined>();

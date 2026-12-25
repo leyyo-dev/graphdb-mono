@@ -405,12 +405,11 @@ export class GraphdbArango extends GraphdbBase<Database, GraphdbArangoOptions> {
 
   /** The arangojs config: `.native(...)` with the options over it. */
   private _configOf(graph: GraphdbServerOptions, own: ConfigOptions): ConfigOptions {
+    const login = this.loginOf(graph);
     const leyyo: ConfigOptions = {
       url: graph.url,
       ...(graph.database === undefined ? {} : { databaseName: graph.database }),
-      ...(graph.user === undefined
-        ? {}
-        : { auth: { username: graph.user, password: graph.password ?? '' } }),
+      ...(login === undefined ? {} : { auth: { username: login.user, password: login.password } }),
       ...(graph.pool?.max === undefined ? {} : { poolSize: graph.pool.max }),
     };
     this.warnOverridden(own, leyyo);

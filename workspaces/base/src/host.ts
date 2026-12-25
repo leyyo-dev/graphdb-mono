@@ -96,7 +96,7 @@ export class GraphHost {
     return {
       area: 'graphdb',
       name: db.name,
-      open: () => db.connect(),
+      open: (signal?: AbortSignal) => db.connect(signal),
       probe: () => connections.probe(db),
       unavailable: () =>
         new GraphUnavailableError({ connection: db.name, driver: db.tech, op: 'down' }),

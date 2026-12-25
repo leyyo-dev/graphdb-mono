@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.20 (2026-12-25)
+
+graphdb: transactions, time limits and lost connections told by every driver
+
 ## 2.0.19 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)

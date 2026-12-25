@@ -154,8 +154,7 @@ export class GraphdbArcade extends GraphdbBase<ArcadeClient, GraphdbArcadeOption
       language: this._language(),
       name: this.name,
       insecure: graph.insecure,
-      ...(graph.user === undefined ? {} : { user: graph.user }),
-      ...(graph.password === undefined ? {} : { password: graph.password }),
+      ...this.loginOf(graph),
       ...(queryTimeoutMs === undefined ? {} : { timeoutMs: queryTimeoutMs }),
       mapError: (e, op) => this.mapError(e, op),
     });

@@ -337,6 +337,35 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
   }
 
   /**
+   * The user and the password a driver logs in with; `undefined` without a user. An empty password
+   * is one only when it was given on purpose, as an option in code: some servers have users without
+   * one (`root` of a new ArangoDB, `CREATE USER` of Memgraph).
+   * @throws {DeveloperError} `leyyo.graphdb.missing-password` for a user without a password.
+   */
+  protected loginOf(options: {
+    readonly user?: string | undefined;
+    readonly password?: string | undefined;
+  }): { readonly user: string; readonly password: string } | undefined {
+    const { user, password } = options;
+    if (user === undefined) {
+      return undefined;
+    }
+    if (password === undefined) {
+      throw new DeveloperError(
+        'leyyo.graphdb.missing-password',
+        'A graph connection with a user needs its password',
+        {
+          connection: this.name,
+          driver: this.tech,
+          hint: 'Without one the driver would send an empty password, which the server answers as a wrong one, or takes for a user that has none.',
+          fix: `Set password (GRAPHDB_${this.tech.toUpperCase()}_PASSWORD) next to user, or leave user out. Where the server has users with an empty password, give password: '' in the options in code; an empty variable counts as missing.`,
+        },
+      );
+    }
+    return { user, password };
+  }
+
+  /**
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open. The time limits are checked here.
    * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
@@ -592,8 +621,11 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
    * (`opened`): the connection's own, else those of `graphs.hook(...)` and `sourceHooks`.
    * @throws {GraphUnavailableError}, {GraphTimeoutError} and the other error classes, mapped from
    * the library's error.
+   * @param signal aborts the open (the deadline of a shared first open, `CONNECTIONS_OPEN_TIMEOUT_MS`
+   * of `@leyyo/core`): it fails at once, so the next call opens again, and a client that opens
+   * anyway is closed.
    */
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
     if (this._closing !== undefined || this._shutting !== undefined) {
       throw new GraphUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' });
     }
@@ -605,13 +637,21 @@ export abstract class GraphdbBase<N = unknown, O extends object = object, C exte
     }
     // A missing or wrong config is the config's error, never one of the database.
     this.resolved();
+    if (signal?.aborted === true) {
+      throw new GraphUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' });
+    }
     const controller = new AbortController();
+    const abort = (): void => {
+      controller.abort();
+    };
+    signal?.addEventListener('abort', abort, { once: true });
     this._openAbort = controller;
     const connecting = this._open(controller.signal);
     this._connecting = connecting;
     try {
       await connecting;
     } finally {
+      signal?.removeEventListener('abort', abort);
       if (this._connecting === connecting) {
         this._connecting = undefined;
         this._openAbort = undefined;

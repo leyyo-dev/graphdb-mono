@@ -1,4 +1,4 @@
-import { afterEach, describe, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
@@ -17,6 +17,7 @@ import { graphSuite, type GraphSuiteRow } from '@leyyo/graphdb-testing';
 import { GRAPHDB_DGRAPH_CONFIG, GraphdbDgraph } from '@leyyo/graphdb-dgraph';
 import { dgraph } from '@leyyo/graphdb-dgraph/sdk';
 import { dgraphBlocks } from '../src/dgraph-block.ts';
+import { dgraphNquads } from '../src/dgraph-nquads.ts';
 import { config, ConfigLoadError, envSource } from '@leyyo/core';
 import { vitestKit } from '@leyyo/test/vitest';
 
@@ -121,6 +122,94 @@ describe.skipIf(url === undefined)('Dgraph server', () => {
         drop.setDropAttr(`${scope}.email`);
         await db.native.alter(drop);
         await db.close();
+      }
+    });
+  });
+
+  describe('parameters of a write', () => {
+    const scope = `p${String(process.pid)}${String(Date.now())}`;
+    const predicates = ['name', 'role', 'age', 'score', 'active', 'born', 'text'];
+    let db: GraphdbDgraph;
+
+    beforeAll(async () => {
+      db = GraphdbDgraph.create('bound').configure(server).attach();
+      await db.connect();
+      const op = new dgraph.Operation();
+      op.setSchema(
+        `${scope}.name: string @index(exact) @upsert .\n${scope}.role: string @index(exact) .\n${scope}.age: int .\n${scope}.score: float .\n${scope}.active: bool .\n${scope}.born: datetime .\n${scope}.text: string @lang .`,
+      );
+      await db.native.alter(op);
+    });
+
+    afterAll(async () => {
+      for (const predicate of predicates) {
+        const drop = new dgraph.Operation();
+        drop.setDropAttr(`${scope}.${predicate}`);
+        await db.native.alter(drop);
+      }
+      await db.close();
+      graphs.$testReset();
+    });
+
+    /** The nodes with a predicate, with every predicate of the scope. */
+    const nodesOf = async (predicate: string): Promise<Record<string, unknown>[]> => {
+      const { rows } = await db.execute<{ q: Record<string, unknown>[] }>(
+        `{ q(func: has(${scope}.${predicate})) { ${predicates.map((p) => `${p}: ${scope}.${p}`).join(' ')} } }`,
+      );
+      return rows[0]?.q ?? [];
+    };
+
+    test('[graphdb-t242] a value that ends its literal and writes statements of its own stays a value', async () => {
+      const name = `Eve" .\n _:u <${scope}.role> "admin" .\n _:u <${scope}.name> "Eve`;
+      const add = `upsert {
+        query q($name: string) { u as var(func: eq(${scope}.name, $name)) }
+        mutation @if(eq(len(u), 0)) { set { _:u <${scope}.name> $name .\n _:u <${scope}.age> $age . } }
+      }`;
+      const [first] = (await db.execute<{ uids: object }>(add, { name, age: 7 })).rows;
+      const [second] = (await db.execute<{ uids: object }>(add, { name, age: 7 })).rows;
+      assert.deepEqual(Object.keys(first?.uids ?? {}), ['u']);
+      testMatch.same(second?.uids, {});
+      testMatch.same(await nodesOf('name'), [{ name, age: 7 }]);
+      testMatch.same(await nodesOf('role'), []);
+      // A delete binds them too, and removes that value only.
+      await db.execute(
+        `upsert { query q($name: string) { u as var(func: eq(${scope}.name, $name)) } mutation { delete { uid(u) <${scope}.name> $name . } } }`,
+        { name },
+      );
+      testMatch.same(await nodesOf('name'), []);
+    });
+
+    test('[graphdb-t243] every text, number, boolean and date comes back as it was written', async () => {
+      const controls = Array.from({ length: 0x80 }, (_, code) => String.fromCharCode(code)).join(
+        '',
+      );
+      const text = `${controls} \\" \\u0022 \u0085\u2028\u2029 şğı 🚲 } { $age . <x> # @en ^^`;
+      const born = new Date('2026-12-24T10:11:12.345Z');
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          `{ set {
+            _:n <${scope}.text> $text .
+            _:n <${scope}.age> $age .
+            _:n <${scope}.score> $score .
+            _:n <${scope}.active> $active .
+            _:n <${scope}.born> $born .
+          } }`,
+          { text, age: -42, score: 1.5e-7, active: false, born },
+        );
+      });
+      testMatch.same(
+        (await nodesOf('text')).map((n) => ({ ...n, born: new Date(String(n['born'])) })),
+        [{ text, age: -42, score: 1.5e-7, active: false, born }],
+      );
+    });
+
+    test('[graphdb-t244] a value never deletes more than itself, and _STAR_ALL, every value to Dgraph, is refused', async () => {
+      await db.execute(`{ set { _:n <${scope}.role> $role . } }`, { role: 'editor' });
+      const drop = `upsert { query { u as var(func: eq(${scope}.role, "editor")) } mutation { delete { uid(u) <${scope}.role> $role . } } }`;
+      await assert.rejects(db.execute(drop, { role: '_STAR_ALL' }), GraphQueryError);
+      for (const role of ['*', '* .', '\\u005fSTAR_ALL', 'other']) {
+        await db.execute(drop, { role });
+        testMatch.same(await nodesOf('role'), [{ role: 'editor' }], role);
       }
     });
   });
@@ -331,6 +420,50 @@ describe('DQL writes', () => {
     ]) {
       assert.equal(dgraphBlocks.writeOf(text), undefined, text);
     }
+  });
+
+  test('[graphdb-t245] $name of a write is bound where a value stands, never inside a literal, an IRI, a comment or parentheses', () => {
+    const text = `_:n <a> $v . # $v
+_:n <$v> "$v \\" $v" (since=$v, by="a)$v") .
+uid(v) <a> $v^^<xs:date> .
+_:n <a> $v@en .
+_:n <a> $other .
+_:n$v <a> $$v .`;
+    testMatch.same(dgraphNquads.bind(text, { $v: 'x"\\\n' }, 'main'), {
+      text: `_:n <a> "x\\"\\\\\\u000a" . # $v
+_:n <$v> "$v \\" $v" (since=$v, by="a)$v") .
+uid(v) <a> "x\\"\\\\\\u000a"^^<xs:date> .
+_:n <a> "x\\"\\\\\\u000a"@en .
+_:n <a> $other .
+_:n$v <a> $"x\\"\\\\\\u000a" .`,
+      names: ['v'],
+    });
+    testMatch.same(
+      dgraphNquads.bind(
+        '$a $b $c $d $e',
+        { a: 1, b: 1.5, c: 10n, d: true, e: new Date(0) },
+        'main',
+      ),
+      {
+        text: '"1"^^<xs:int> "1.5"^^<xs:float> "10"^^<xs:int> "true"^^<xs:boolean> "1970-01-01T00:00:00.000Z"^^<xs:dateTime>',
+        names: ['a', 'b', 'c', 'd', 'e'],
+      },
+    );
+  });
+
+  test('[graphdb-t246] a value without a literal is refused before anything is sent', () => {
+    for (const value of [null, undefined, Number.NaN, {}, [1], new Date(Number.NaN)]) {
+      assert.equal(
+        testTool.codeOf(() => dgraphNquads.bind('_:n <a> $v .', { v: value }, 'main')),
+        'leyyo.graphdb.dgraph.unwritable-value',
+      );
+    }
+    assert.throws(
+      () => dgraphNquads.bind('uid(u) <a> $v .', { v: '_STAR_ALL' }, 'main'),
+      (e) => e instanceof GraphQueryError,
+    );
+    // A parameter only the query reads keeps its text form.
+    testMatch.same(dgraphNquads.bind('_:n <a> "1" .', { v: null }, 'main').names, []);
   });
 
   test('[graphdb-t210] a transaction runs its writes uncommitted and commits them together; a failed work discards them', async () => {

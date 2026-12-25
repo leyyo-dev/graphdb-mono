@@ -18,6 +18,7 @@ import {
 import type { DgraphClient, DgraphClientStub, Request, Txn } from 'dgraph-js';
 import { GraphdbDgraphConfig, type GraphdbDgraphOptions } from './config/dgraph.config.ts';
 import { dgraphBlocks, type DgraphWrite } from './dgraph-block.ts';
+import { dgraphNquads } from './dgraph-nquads.ts';
 import { dgraphLibrary } from './dgraph-library.ts';
 import type { DgraphSslMode } from './dgraph-ssl-mode.ts';
 
@@ -82,8 +83,8 @@ const MESSAGES: readonly (readonly [RegExp, GraphErrorClass])[] = [
  * DQL query with `$name` parameters, declared in the query and sent as strings; its one row is the
  * JSON of the answer. An upsert block (`upsert { query { ... } mutation @if(...) { set { ... } } }`)
  * or a mutation block (`{ set { ... } delete { ... } }`) of N-Quads runs as a write, committed at
- * once; `transaction` runs them together in a transaction of Dgraph. Schema changes go through
- * `native`.
+ * once, its `$name` parameters bound in the N-Quads too, as escaped literals; `transaction` runs
+ * them together in a transaction of Dgraph. Schema changes go through `native`.
  * The pool and the connect timeout are gRPC's own, so `pool` and `connectTimeoutMs` are not used.
  */
 export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOptions> {
@@ -127,6 +128,7 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     const dgraph = await dgraphLibrary.load();
     signal?.throwIfAborted();
     const graph = this.resolved();
+    const login = this.loginOf(graph);
     const { url, urlLogin } = this._connectionOf(graph);
     const client = await dgraph.open(url);
     let isClosed = false;
@@ -169,9 +171,9 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
         await stub.login(urlLogin.user, urlLogin.password, undefined, undefined, openOptions());
       }
       signal?.throwIfAborted();
-      if (graph.user !== undefined) {
+      if (login !== undefined) {
         // Preserve the explicit credentials as supplied, including URL metacharacters.
-        await stub.login(graph.user, graph.password ?? '', undefined, undefined, openOptions());
+        await stub.login(login.user, login.password, undefined, undefined, openOptions());
       }
       signal?.throwIfAborted();
       await stub.checkVersion(new dgraph.Check(), undefined, openOptions());
@@ -241,24 +243,36 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
   ): Promise<R> {
     const dgraph = dgraphLibrary.module;
     const request: Request = new dgraph.Request();
+    // Dgraph binds variables in the query only, so the values of the N-Quads go into their text.
+    const mutations = write.mutations.map((m) => ({
+      cond: m.cond,
+      set: m.set === undefined ? undefined : dgraphNquads.bind(m.set, params, this.name),
+      delete: m.delete === undefined ? undefined : dgraphNquads.bind(m.delete, params, this.name),
+    }));
+    const written = new Set(
+      mutations.flatMap((m) => [...(m.set?.names ?? []), ...(m.delete?.names ?? [])]),
+    );
     const vars = (request as unknown as VarsRequest).getVarsMap();
     for (const [key, value] of Object.entries(this._varsOf(params))) {
-      vars.set(key, value);
+      // Dgraph refuses a variable its query does not declare.
+      if (!written.has(key.slice(1)) || this._isNamed(write.query, key)) {
+        vars.set(key, value);
+      }
     }
     if (write.query !== undefined) {
       request.setQuery(write.query);
     }
     request.setMutationsList(
-      write.mutations.map((m) => {
+      mutations.map((m) => {
         const mutation = new dgraph.Mutation();
         if (m.cond !== undefined) {
           mutation.setCond(m.cond);
         }
         if (m.set !== undefined) {
-          mutation.setSetNquads(m.set);
+          mutation.setSetNquads(m.set.text);
         }
         if (m.delete !== undefined) {
-          mutation.setDelNquads(m.delete);
+          mutation.setDelNquads(m.delete.text);
         }
         return mutation;
       }),
@@ -269,6 +283,11 @@ export class GraphdbDgraph extends GraphdbBase<DgraphClient, GraphdbDgraphOption
     // The map's type comes from google-protobuf, which the lint's type service does not resolve.
     const uids = Object.fromEntries((response as unknown as UidsResponse).getUidsMap().toArray());
     return { ...json, uids } as R;
+  }
+
+  /** Whether the query of a write names a variable (`$name`). */
+  private _isNamed(query: string | undefined, key: string): boolean {
+    return [...(query ?? '').matchAll(/\$\w+/g)].some(([name]) => name === key);
   }
 
   /** The parameters of a DQL query: `$name` keys, string values. */

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-migrate",
-  "version": "2.0.21",
+  "version": "2.0.22",
   "description": "Migrations and seeds of the graph databases of @leyyo/graphdb: steps in code, files in each database's language, history in a record, the lock on @leyyo/lock",
   "keywords": [
     "leyyo",
@@ -60,7 +60,7 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^2.0.270",
-    "@leyyo/graphdb": "^2.0.23",
+    "@leyyo/graphdb": "^2.0.48",
     "@leyyo/lock": "^2.0.4",
     "@leyyo/migrate": "^2.0.32"
   },

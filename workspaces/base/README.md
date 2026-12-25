@@ -80,7 +80,11 @@ original error is the cause.
 A graph database only takes the application's calls (its `direction` is `outbound`), so a
 connection opens on its first call (`execute`, `transaction`, `getRecord`, `setRecordIf`, `ping`),
 not at bootstrap. Until then its driver has loaded no library (neo4j-driver, arangojs, dgraph-js,
-gremlin) and made no client; concurrent first calls share one open.
+gremlin) and made no client; concurrent first calls share one open. **Behaviour change
+(2026-12-24):** an open that outlasts the deadline of that shared open (`CONNECTIONS_OPEN_TIMEOUT_MS`
+of `@leyyo/core`) is given up through `connect(signal)`: it fails at once with
+`GraphUnavailableError`, the next call opens again, and a client that arrives late is closed
+(graphdb-t247). Before, every later open waited for the hanging one, up to the driver's own timeout.
 
 - `GraphHost` reads and checks the config of every attached connection at bootstrap, opened or
   not: a missing or wrong key (or a wrong option, `leyyo.graphdb.invalid-option`) stops the start.
@@ -428,6 +432,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.graphdb.invalid-record-key`    | Invalid record key: \<key>                                                          |
 | `leyyo.graphdb.memory.no-query`       | The memory graph runs no query language; use its native MemoryGraph                 |
 | `leyyo.graphdb.missing-options`       | A graph setup needs .configure(...) before .attach()                                |
+| `leyyo.graphdb.missing-password`      | A graph connection with a user needs its password                                   |
 | `leyyo.graphdb.no-transactions`       | \<tech> (\<name>) runs no transactions                                              |
 | `leyyo.graphdb.not-found`             | No graph connection of this name                                                    |
 | `leyyo.graphdb.not-open`              | The native client exists once the connection is open                                |

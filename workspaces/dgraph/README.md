@@ -86,12 +86,39 @@ the blank nodes it created (graphdb-t208, graphdb-t209):
 const { rows } = await kg.execute(
   `upsert {
     query q($email: string) { u as var(func: eq(email, $email)) }
-    mutation @if(eq(len(u), 0)) { set { _:rider <email> "ada@velo.test" . } }
+    mutation @if(eq(len(u), 0)) {
+      set {
+        _:rider <email> $email .
+        _:rider <name> $name .
+      }
+    }
   }`,
-  { email: 'ada@velo.test' },
+  { email: input.email, name: input.name },
 );
-rows[0].uids.rider; // '0x2a' when it was created; {} when the e-mail was there
+rows[0].uids.rider; // '0x2a' when it was created; uids is {} when the e-mail was there
 ```
+
+**Never put a value into the text of a write yourself** (`"${name}"`): a value with a `"` ends its
+literal, and the rest of it is read as statements of its own, so whoever writes a name could write
+a role. Give it as a parameter: `$name` where a value stands (the object of a statement) in `set`
+and `delete` is written as an escaped literal, which nothing in the value can end (graphdb-t242,
+graphdb-t243).
+
+- A parameter only the N-Quads use is not declared in the query; one the query uses too is
+  (`$email` above).
+- A string has no type, so the schema types it; an integer, another number, a bigint, a boolean and
+  a `Date` carry theirs (`^^<xs:int>`, `xs:float`, `xs:int`, `xs:boolean`, `xs:dateTime`). A type or a language in the text
+  wins: `$area^^<geo:geojson>` (the JSON text of the area), `$title@en`. Any other value (`null`,
+  `undefined`, an array, an object) is `leyyo.graphdb.dgraph.unwritable-value`.
+- A `$name` inside a literal, an IRI (`<$name>`), a comment or parentheses (`uid($id)`, a facet) is
+  not replaced: a node is found in the query (`func: uid($id)`), where Dgraph binds the variable,
+  and named by its query variable (`uid(u)`). Predicate names and facets never come from a user.
+- The text `_STAR_ALL` is refused (`GraphQueryError`): Dgraph reads it as `*`, also inside a literal,
+  so deleting it would delete every value of the predicate (graphdb-t244).
+
+**Behaviour change (2026-12-24):** the parameters of a write are bound in its N-Quads. Before, only the
+query of an upsert block could use them, a `$name` in `set` or `delete` was refused by Dgraph, and
+this README wrote the value into the text.
 
 `transaction(work)` runs its queries and writes in a transaction of Dgraph (`newTxn()`): its
 writes are committed together when `work` ends and discarded when it throws; Dgraph aborts one
@@ -117,6 +144,13 @@ network), give the connection an exception with its reason, `insecure: { reason:
 mesh' }` in the options or `GRAPHDB_DGRAPH_INSECURE_REASON`. The reason is required in `staging` and
 `production`; every exception is warned about once and listed in the health output
 (`transport-exceptions`).
+
+## User and password
+
+A `user` needs its `password`: without one the open fails with `leyyo.graphdb.missing-password`
+(graphdb-t250). An empty password is sent only when the options in code give `password: ''` (Dgraph itself asks for a longer one). An empty `GRAPHDB_DGRAPH_PASSWORD` counts as missing.
+
+**Behaviour change (2026-12-24):** before, an empty password was sent for a user without one.
 
 ## Environment variables
 
@@ -151,6 +185,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | Code                                        | Message                                                          |
 | ------------------------------------------- | ---------------------------------------------------------------- |
 | `leyyo.graphdb.dgraph.missing-url-password` | The Dgraph connection URL includes a username without a password |
+| `leyyo.graphdb.dgraph.unwritable-value`     | The parameter $\<name> of a Dgraph write has no literal          |
 | `leyyo.graphdb.not-open`                    | dgraph-js is loaded when a connection opens                      |
 
 ## Literals

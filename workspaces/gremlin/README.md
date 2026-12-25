@@ -129,6 +129,13 @@ the client gave up on (graphdb-t113).
 
 <!-- lists:start -->
 
+## User and password
+
+A `user` needs its `password`: without one the open fails with `leyyo.graphdb.missing-password`
+(graphdb-t252). An empty password is the same error: SASL PLAIN of gremlin takes none. An empty `GRAPHDB_GREMLIN_PASSWORD` counts as missing.
+
+**Behaviour change (2026-12-24):** before, an empty password was sent for a user without one.
+
 ## Environment variables
 
 | Key                                      | Type                 | Default    | Secret | Aliases |
