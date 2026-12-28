@@ -64,7 +64,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   them as `own` to `sourceHookTool.opened(...)` and `closed(...)`. A new driver passes `hooks`
   through the same way. `graphs.hook(...)` takes `HookAddOptions` (`override`). Tests that use
   `sourceHooks` reset it in their cleanup.
-- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+- Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`.
 - Error texts live in `workspaces/base/src/assets/i18n/en.json` (the leyyo `txt` rule); a test
   checks them.

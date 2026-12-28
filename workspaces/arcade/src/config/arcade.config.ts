@@ -1,9 +1,10 @@
 import { Config, Field, Sealed, Secret, TransportInsecureConfig } from '@leyyo/core';
 import type { GraphdbServerOptions } from '@leyyo/graphdb';
 import type { ArcadeLanguage } from '../arcade-language.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbArcadeConfig`, its token in `.configure(...)`. */
-export const GRAPHDB_ARCADE_CONFIG = 'leyyo.graphdb.arcade.GraphdbArcadeConfig';
+export const GRAPHDB_ARCADE_CONFIG = FQN.of('GraphdbArcadeConfig');
 
 /**
  * The options of an ArcadeDB connection: the server's (`http://host:2480`; the database is

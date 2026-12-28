@@ -1,9 +1,10 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { GraphdbServerConfig, type GraphdbServerOptions } from '@leyyo/graphdb';
 import type { DgraphSslMode } from '../dgraph-ssl-mode.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbDgraphConfig`, its token in `.configure(...)`. */
-export const GRAPHDB_DGRAPH_CONFIG = 'leyyo.graphdb.dgraph.GraphdbDgraphConfig';
+export const GRAPHDB_DGRAPH_CONFIG = FQN.of('GraphdbDgraphConfig');
 
 /**
  * The options of a Dgraph connection: the server's (`dgraph://host:9080`; the pool and the connect

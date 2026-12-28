@@ -1,6 +1,7 @@
 import { builtin, connections, registry } from '@leyyo/core';
 import type { GraphdbBase } from './base.ts';
 import { graphs, type GraphdbBaseClass } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What `@InjectGraph` was given. */
 interface InjectGraphOptions {
@@ -8,9 +9,9 @@ interface InjectGraphOptions {
   readonly name?: string;
 }
 
-const injectGraphDef = builtin('leyyo.graphdb.InjectGraph', () =>
+const injectGraphDef = builtin(FQN.of('InjectGraph'), () =>
   registry.define<InjectGraphOptions, 'accessor'>({
-    fqn: 'leyyo.graphdb.InjectGraph',
+    fqn: FQN.of('InjectGraph'),
     targets: ['accessor'],
     category: 'di',
     tags: ['graphdb'],

@@ -2,7 +2,7 @@ import { config, developerWarnings, Injectable, OnBootstrap, OnVerify } from '@l
 import { GraphHost, graphs } from '@leyyo/graphdb';
 import { createStartRuns, migrateHooks } from '@leyyo/migrate';
 import { graphdbArea } from './area.ts';
-import { GraphdbMigrateConfig, GraphdbSeedConfig } from './config.ts';
+import { GraphdbMigrateConfig, GraphdbSeedConfig } from './config/migrate.config.ts';
 
 /** The longest timeout a Node.js timer takes: the hooks wait as long as the steps take. */
 const MAX_TIMER_MS = 2_147_483_647;

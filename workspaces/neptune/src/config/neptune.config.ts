@@ -8,9 +8,10 @@ import {
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
 import type { GraphdbOpenOptions } from '@leyyo/graphdb';
 import type { NeptuneCredentialProvider } from '../client.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbNeptuneConfig`, its token in `.configure(...)`. */
-export const GRAPHDB_NEPTUNE_CONFIG = 'leyyo.graphdb.neptune.GraphdbNeptuneConfig';
+export const GRAPHDB_NEPTUNE_CONFIG = FQN.of('GraphdbNeptuneConfig');
 
 /**
  * The options of a Neptune connection as its config carries them: the region and the credentials

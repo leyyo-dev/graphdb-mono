@@ -1,8 +1,9 @@
 import { Config, Field, Sealed } from '@leyyo/core';
 import { GraphdbServerConfig, type GraphdbServerOptions } from '@leyyo/graphdb';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbGremlinConfig`, its token in `.configure(...)`. */
-export const GRAPHDB_GREMLIN_CONFIG = 'leyyo.graphdb.gremlin.GraphdbGremlinConfig';
+export const GRAPHDB_GREMLIN_CONFIG = FQN.of('GraphdbGremlinConfig');
 
 /**
  * The options of a Gremlin Server connection: the server's (`wss://host:8182/gremlin`; one

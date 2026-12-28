@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   GRAPHDB_ARANGO_CONFIG,

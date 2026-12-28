@@ -3,6 +3,7 @@
 import { defineLiteral } from '@leyyo/core';
 import { GraphdbConnectionScopeItems } from './graphdb-connection-scope.ts';
 import { MemoryDirectionItems } from './testing/memory-direction.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(GraphdbConnectionScopeItems, 'leyyo.graphdb.GraphdbConnectionScope');
-defineLiteral(MemoryDirectionItems, 'leyyo.graphdb.MemoryDirection');
+defineLiteral(GraphdbConnectionScopeItems, FQN.of('GraphdbConnectionScope'));
+defineLiteral(MemoryDirectionItems, FQN.of('MemoryDirection'));

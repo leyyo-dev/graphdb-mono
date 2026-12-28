@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbMigrateConfig`. */
-export const GRAPHDB_MIGRATE_CONFIG = 'leyyo.graphdb.migrate.GraphdbMigrateConfig';
+export const GRAPHDB_MIGRATE_CONFIG = FQN.of('GraphdbMigrateConfig');
 
 /** The FQN of `GraphdbSeedConfig`. */
-export const GRAPHDB_SEED_CONFIG = 'leyyo.graphdb.migrate.GraphdbSeedConfig';
+export const GRAPHDB_SEED_CONFIG = FQN.of('GraphdbSeedConfig');
 
 /** Whether the migrations of the graph databases run at start, `GRAPHDB_MIGRATE_*`. */
 @Config(GRAPHDB_MIGRATE_CONFIG, { prefix: 'GRAPHDB_MIGRATE' })

@@ -1,9 +1,10 @@
 import { Config } from '@leyyo/core';
 import { GraphdbServerConfig } from '@leyyo/graphdb';
 import type { GraphdbNeo4jOptions } from '@leyyo/graphdb-neo4j';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbMemgraphConfig`, its token in `.configure(...)`. */
-export const GRAPHDB_MEMGRAPH_CONFIG = 'leyyo.graphdb.memgraph.GraphdbMemgraphConfig';
+export const GRAPHDB_MEMGRAPH_CONFIG = FQN.of('GraphdbMemgraphConfig');
 
 /** The options of a Memgraph connection: those of Neo4j's protocol (`bolt://`). */
 export type GraphdbMemgraphOptions = GraphdbNeo4jOptions;

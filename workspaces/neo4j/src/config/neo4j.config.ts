@@ -1,8 +1,9 @@
 import { Config } from '@leyyo/core';
 import { GraphdbServerConfig, type GraphdbServerOptions } from '@leyyo/graphdb';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbNeo4jConfig`, its token in `.configure(...)`. */
-export const GRAPHDB_NEO4J_CONFIG = 'leyyo.graphdb.neo4j.GraphdbNeo4jConfig';
+export const GRAPHDB_NEO4J_CONFIG = FQN.of('GraphdbNeo4jConfig');
 
 /** The options of a Neo4j connection: the server's (`neo4j://` or `bolt://`). */
 export type GraphdbNeo4jOptions = GraphdbServerOptions;

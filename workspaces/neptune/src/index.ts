@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   GRAPHDB_NEPTUNE_CONFIG,

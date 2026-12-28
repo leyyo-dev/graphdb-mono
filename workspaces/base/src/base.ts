@@ -27,8 +27,9 @@ import type { GraphAuthenticationError } from './graph-authentication.error.ts';
 import { GraphTimeoutError } from './graph-timeout.error.ts';
 import type { GraphQuotaError } from './graph-quota.error.ts';
 import type { GraphQueryError } from './graph-query.error.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.graphdb.GraphdbBase');
+const log = logger.named(FQN.of('GraphdbBase'));
 
 /** One of the error classes of the package; a driver maps the errors of its library to them. */
 export type GraphErrorClass =

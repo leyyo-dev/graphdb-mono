@@ -14,8 +14,9 @@ import {
 import { GraphUnavailableError } from './graph-unavailable.error.ts';
 import type { GraphdbBase } from './base.ts';
 import { graphs } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.graphdb.GraphHost');
+const log = logger.named(FQN.of('GraphHost'));
 /** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
 const watch = graphs.$leyyo.watch;
 

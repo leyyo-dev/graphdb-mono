@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbConfig`. */
-export const GRAPHDB_CONFIG = 'leyyo.graphdb.GraphdbConfig';
+export const GRAPHDB_CONFIG = FQN.of('GraphdbConfig');
 
 /**
  * The settings of every graph connection of the process, `GRAPHDB_*`: operations force an open

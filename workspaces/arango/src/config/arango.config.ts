@@ -1,8 +1,9 @@
 import { Config } from '@leyyo/core';
 import { GraphdbServerConfig, type GraphdbServerOptions } from '@leyyo/graphdb';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `GraphdbArangoConfig`, its token in `.configure(...)`. */
-export const GRAPHDB_ARANGO_CONFIG = 'leyyo.graphdb.arango.GraphdbArangoConfig';
+export const GRAPHDB_ARANGO_CONFIG = FQN.of('GraphdbArangoConfig');
 
 /** The options of an ArangoDB connection: the server's (`http://host:8529`). */
 export type GraphdbArangoOptions = GraphdbServerOptions;
