@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphdb-migrate",
-  "version": "2.0.23",
+  "version": "2.0.24",
   "description": "Migrations and seeds of the graph databases of @leyyo/graphdb: steps in code, files in each database's language, history in a record, the lock on @leyyo/lock",
   "keywords": [
     "leyyo",
@@ -43,7 +43,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -59,18 +59,18 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/graphdb": "^2.0.48",
-    "@leyyo/lock": "^2.0.4",
-    "@leyyo/migrate": "^2.0.32"
+    "@leyyo/lock": "^2.0.11",
+    "@leyyo/migrate": "^2.0.37"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/graphdb": "*",
     "@leyyo/graphdb-neo4j": "*",
-    "@leyyo/lock": "^2.0.4",
-    "@leyyo/lock-testing": "^2.0.1",
-    "@leyyo/migrate": "^2.0.32"
+    "@leyyo/lock": "^2.0.11",
+    "@leyyo/lock-testing": "^2.0.4",
+    "@leyyo/migrate": "^2.0.37"
   },
   "peerDependenciesMeta": {
     "vitest": {

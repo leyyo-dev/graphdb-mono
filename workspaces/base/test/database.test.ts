@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { errorTexts, Injectable, Logger, timeLimits } from '@leyyo/core';
+import { errorI18n, Injectable, Logger, timeLimits } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphAuthenticationError,
@@ -305,7 +305,7 @@ describe('execute and errors', () => {
     const json = error.toPublicJSON();
     assert.deepEqual(json.params, { op: 'execute' });
     assert.equal(json.message, 'Graph database rejected the query: a constraint failed (execute)');
-    assert.equal(errorTexts.localize(error), json.message);
+    assert.equal(errorI18n.localize(error), json.message);
   });
 
   test('[graphdb-t241] every error class of the package keeps the same params out of an answer', () => {
