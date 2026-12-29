@@ -20,6 +20,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_A common connection model and adapters for graph databases._
+
 🟩 leyyo
 🟩 monorepo
 
